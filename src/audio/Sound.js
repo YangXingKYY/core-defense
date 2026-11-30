@@ -199,6 +199,13 @@ export class Sound {
         );
         break;
 
+      case 'combo':
+        // 连击里程碑：明亮上行五连音
+        [659, 784, 988, 1175, 1568].forEach((f, i) =>
+          this.tone({ freq: f, type: 'triangle', dur: 0.16, gain: 0.15, delay: i * 0.05 })
+        );
+        break;
+
       // ---- 防御塔开火：分塔型音色 ----
       case 'fire':
         if (type === 'laser') {

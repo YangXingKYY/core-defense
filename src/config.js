@@ -134,6 +134,14 @@ export const ABILITIES = {
 
 export const ABILITY_ORDER = ['emp', 'strike', 'repair'];
 
+// 连击奖励：限时内连续击杀累积 Combo，击杀金币随倍率提升
+export const COMBO = {
+  window: 3.2,          // 连击窗口（秒），超时归零
+  step: 0.05,           // 每层连击提升的金币倍率
+  maxMultiplier: 2.0,   // 倍率上限
+  milestones: [10, 20, 30, 50], // 达成时触发特效与音效
+};
+
 // 波次配方：数量随波数增长，每 5 波和最后一波追加 Boss
 // 相位体从第 4 波起登场，Boss 波前会额外扎堆出现
 export function buildWave(n, totalWaves = TOTAL_WAVES) {
@@ -155,4 +163,13 @@ export function buildWave(n, totalWaves = TOTAL_WAVES) {
   }
   for (let i = 0; i < bossCount; i++) queue.push('boss');
   return queue;
+}
+
+// 波次情报：统计某波敌人构成，供建造阶段预览（不改变游戏状态）
+export function inspectWave(n, totalWaves = TOTAL_WAVES) {
+  const counts = {};
+  for (const type of buildWave(n, totalWaves)) {
+    counts[type] = (counts[type] || 0) + 1;
+  }
+  return { wave: n, counts, hasBoss: !!counts.boss, total: Object.values(counts).reduce((a, b) => a + b, 0) };
 }

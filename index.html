@@ -21,6 +21,7 @@
         <div class="stat">金币 <b id="gold">150</b></div>
         <div class="stat">波次 <b id="wave">0 / 10</b></div>
         <div class="stat">击杀 <b id="kills">0</b></div>
+        <div class="stat" id="comboStat">连击 <b id="combo">0</b><span id="comboMul"></span></div>
         <div class="stat">最佳 <b id="bestText">—</b></div>
         <button id="accountBtn" disabled>连接 VibeHub…</button>
         <button id="soundBtn" title="开关音效">音效：开</button>
@@ -36,9 +37,17 @@
       </div>
     </div>
 
+    <div id="waveIntel" class="hidden">
+      <div class="wi-head">下一波情报 <span id="wiWave">#1</span></div>
+      <div id="wiList"></div>
+      <div id="wiTotal"></div>
+    </div>
+
+    <div id="comboBurst"></div>
+
     <div id="banner"></div>
     <div id="hint">
-      1–5 选塔 · 点击空地建造 · 点击防御塔升级/出售 · Q/W/E 战术技能 · ESC 取消 · 空格开始下一波
+      1–5 选塔 · 点击空地建造 · 点击防御塔升级/出售 · Q/W/E 战术技能 · 连续击杀累积连击提升金币收益 · ESC 取消 · 空格开始下一波
     </div>
 
     <div id="towerPanel" class="hidden">

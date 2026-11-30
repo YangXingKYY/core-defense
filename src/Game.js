@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
   CELL, GRID_RADIUS, CORE_HP, TOWER_TYPES, TOWER_ORDER, DIFFICULTIES,
-  ABILITIES, ABILITY_ORDER,
+  ABILITIES, ABILITY_ORDER, COMBO, inspectWave,
 } from './config.js';
 import { blockedCells } from './maps.js';
 import { Enemy } from './gameplay/Enemy.js';
@@ -28,6 +28,9 @@ export class Game {
     this.gold = this.diff.gold;
     this.coreHp = CORE_HP;
     this.kills = 0;
+    this.combo = 0;                 // 连击数
+    this.comboTimer = 0;            // 连击剩余窗口
+    this.comboBest = 0;             // 本局最高连击
     this.state = 'build';           // build | wave | won | lost
     this.towers = new Map();        // "x,z" -> Tower
     this.enemies = [];
@@ -77,9 +80,11 @@ export class Game {
     this.hud.setHp(this.coreHp, CORE_HP);
     this.hud.setWave(0, this.totalWaves);
     this.hud.setKills(0);
+    this.hud.setCombo(0, 1);
     this.hud.select('laser');
     this.hud.setStartButton(true, '开始第 1 波');
     this.hud.setAbilities(this.cooldowns, this.aiming);
+    this.hud.setWaveIntel(inspectWave(1, this.totalWaves));
 
     this.refreshBest();
     this.unsubscribeCloud = onCloudChange(() => this.refreshBest());
@@ -421,6 +426,7 @@ export class Game {
     const n = this.waves.startNext();
     sound.play('wave');
     this.hud.setWave(n, this.totalWaves);
+    this.hud.setWaveIntel(null);
     this.hud.setStartButton(false, `第 ${n} 波进行中…`);
     this.hud.banner(`第 ${n} 波 来袭`, 1500);
     this.world.addPulse(0, 0, 1.2, 1.0);
@@ -444,10 +450,36 @@ export class Game {
 
   onKill(enemy) {
     this.kills += 1;
-    this.gold += enemy.reward;
+
+    // 连击：窗口内连续击杀提升金币倍率
+    this.combo += 1;
+    this.comboTimer = COMBO.window;
+    const multiplier = this.comboMultiplier();
+    const reward = Math.round(enemy.reward * multiplier);
+    this.gold += reward;
+
     this.hud.setKills(this.kills);
     this.hud.setGold(this.gold);
+    this.hud.setCombo(this.combo, multiplier);
     sound.play('kill');
+
+    if (COMBO.milestones.includes(this.combo)) {
+      this.comboBest = Math.max(this.comboBest, this.combo);
+      sound.play('combo');
+      this.hud.comboMilestone(`${this.combo} 连击 · 金币 ×${multiplier.toFixed(2)}`);
+      this.effects.ring(enemy.mesh.position, 0xffd76a, 3.2, 0.5);
+    }
+  }
+
+  comboMultiplier() {
+    return Math.min(COMBO.maxMultiplier, 1 + Math.max(0, this.combo - 1) * COMBO.step);
+  }
+
+  resetCombo() {
+    if (this.combo > this.comboBest) this.comboBest = this.combo;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.hud.setCombo(0, 1);
   }
 
   update(dt, time) {
@@ -463,6 +495,12 @@ export class Game {
       }
     }
     if (cdChanged) this.hud.setAbilities(this.cooldowns, this.aiming);
+
+    // 连击窗口：超时归零
+    if (this.combo > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) this.resetCombo();
+    }
 
     if (this.state === 'won' || this.state === 'lost') {
       this.effects.update(dt, time);
@@ -551,9 +589,11 @@ export class Game {
         this.win();
       } else {
         this.state = 'build';
+        this.resetCombo();
         sound.play('waveClear');
         this.hud.banner(`第 ${this.waves.wave} 波清除`, 1400);
         this.hud.setStartButton(true, `开始第 ${this.waves.wave + 1} 波`);
+        this.hud.setWaveIntel(inspectWave(this.waves.wave + 1, this.totalWaves));
       }
     }
   }
@@ -567,9 +607,10 @@ export class Game {
     this.state = 'won';
     sound.play('win');
     this.hud.setStartButton(false, '全部波次清除');
+    this.hud.setWaveIntel(null);
     this.hud.showOverlay(
       '守 住 了',
-      `全部 ${this.totalWaves} 波清除 · 击杀 ${this.kills} · 剩余金币 ${this.gold}`
+      `全部 ${this.totalWaves} 波清除 · 击杀 ${this.kills} · 最高连击 ${this.comboBest} · 剩余金币 ${this.gold}`
     );
 
     recordBest({
@@ -587,9 +628,10 @@ export class Game {
     sound.play('lose');
     this.waves.stop();
     this.hud.setStartButton(false, '核心已陷落');
+    this.hud.setWaveIntel(null);
     this.hud.showOverlay(
       '核 心 陷 落',
-      `坚持到第 ${this.waves.wave} 波 · 击杀 ${this.kills}`
+      `坚持到第 ${this.waves.wave} 波 · 击杀 ${this.kills} · 最高连击 ${this.comboBest}`
     );
 
     recordBest({

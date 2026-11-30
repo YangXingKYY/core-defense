@@ -1,4 +1,6 @@
-import { TOWER_TYPES, TOWER_ORDER, ABILITIES, ABILITY_ORDER } from '../config.js';
+import {
+  TOWER_TYPES, TOWER_ORDER, ABILITIES, ABILITY_ORDER, ENEMY_TYPES,
+} from '../config.js';
 
 export class HUD {
   constructor({ onSelect, onStartWave, onUpgrade, onSell, onCloseTower, onSettings, onAbility }) {
@@ -10,6 +12,14 @@ export class HUD {
     this.hpText = document.getElementById('hpText');
     this.waveEl = document.getElementById('wave');
     this.killsEl = document.getElementById('kills');
+    this.comboEl = document.getElementById('combo');
+    this.comboStat = document.getElementById('comboStat');
+    this.comboMulEl = document.getElementById('comboMul');
+    this.comboBurst = document.getElementById('comboBurst');
+    this.waveIntel = document.getElementById('waveIntel');
+    this.wiWave = document.getElementById('wiWave');
+    this.wiList = document.getElementById('wiList');
+    this.wiTotal = document.getElementById('wiTotal');
     this.bestEl = document.getElementById('bestText');
     this.bannerEl = document.getElementById('banner');
     this.startBtn = document.getElementById('startWave');
@@ -110,6 +120,49 @@ export class HUD {
 
   setKills(n) {
     this.killsEl.textContent = n;
+  }
+
+  // 连击：count 连击数，multiplier 金币倍率
+  setCombo(count, multiplier) {
+    this.comboEl.textContent = count;
+    const active = count >= 2;
+    this.comboStat.classList.toggle('active', active);
+    this.comboMulEl.textContent = active ? ` ×${multiplier.toFixed(2)}` : '';
+    if (active) {
+      // 重新触发放大动画
+      this.comboStat.classList.remove('bump');
+      void this.comboStat.offsetWidth;
+      this.comboStat.classList.add('bump');
+    }
+  }
+
+  comboMilestone(text) {
+    this.comboBurst.textContent = text;
+    this.comboBurst.classList.remove('show');
+    void this.comboBurst.offsetWidth;
+    this.comboBurst.classList.add('show');
+  }
+
+  // 波次情报：info = inspectWave() 的结果，null 表示隐藏
+  setWaveIntel(info) {
+    if (!info) {
+      this.waveIntel.classList.add('hidden');
+      return;
+    }
+    this.waveIntel.classList.remove('hidden');
+    this.wiWave.textContent = `#${info.wave}`;
+    this.wiList.innerHTML = Object.entries(info.counts)
+      .map(([type, count]) => {
+        const def = ENEMY_TYPES[type];
+        const color = `#${def.color.toString(16).padStart(6, '0')}`;
+        const label = type === 'boss' ? '毁 灭 者' : def.name;
+        return `<div class="wi-row${type === 'boss' ? ' boss' : ''}"><i style="background:${color};box-shadow:0 0 8px ${color}"></i><span>${label}</span><b>×${count}</b></div>`;
+      })
+      .join('');
+    this.wiTotal.textContent = info.hasBoss
+      ? `⚠ 含 Boss · 共 ${info.total} 个敌人`
+      : `共 ${info.total} 个敌人`;
+    this.wiTotal.classList.toggle('boss', info.hasBoss);
   }
 
   setBest(text) {
