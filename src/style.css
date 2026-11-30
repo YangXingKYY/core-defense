@@ -49,6 +49,30 @@ body {
   letter-spacing: 0.5px;
 }
 
+.topbar button {
+  pointer-events: auto;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 8px 12px;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: border-color 0.15s ease, filter 0.15s ease;
+}
+
+.topbar button:hover:not(:disabled) {
+  border-color: var(--cyan);
+  filter: brightness(1.15);
+}
+
+.topbar button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .stat {
   display: flex;
   align-items: center;

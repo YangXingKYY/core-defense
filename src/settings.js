@@ -5,6 +5,7 @@ export const DEFAULT_SETTINGS = {
   waves: 10,
   difficulty: 'normal',
   started: false,
+  sound: true,
 };
 
 export function loadSettings() {

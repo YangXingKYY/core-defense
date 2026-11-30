@@ -9,6 +9,7 @@ import { Tower } from './gameplay/Tower.js';
 import { Effects } from './gameplay/Effects.js';
 import { WaveManager } from './gameplay/WaveManager.js';
 import { HUD } from './ui/HUD.js';
+import { sound } from './audio/Sound.js';
 import { reopenMenu } from './settings.js';
 import { getBest, recordBest, onCloudChange } from './net/vibehub.js';
 
@@ -220,6 +221,7 @@ export class Game {
     this.towers.set(key, tower);
     this.gold -= def.cost;
     this.hud.setGold(this.gold);
+    sound.play('build');
 
     const pos = new THREE.Vector3(cx * CELL, 0, cz * CELL);
     this.effects.ring(pos, def.color, 1.7, 0.45);
@@ -231,6 +233,7 @@ export class Game {
     this.clearTowerSelection();
     const selected = this.hud.select(type);
     this.selectedType = selected;
+    if (selected) sound.play('select');
   }
 
   selectTower(tower) {
@@ -270,6 +273,7 @@ export class Game {
     tower.upgrade(cost);
     this.hud.setGold(this.gold);
     this.hud.updateTowerPanel(tower);
+    sound.play('upgrade');
     this.effects.ring(tower.group.position, tower.def.color, 1.5, 0.4);
     this.world.addPulse(tower.group.position.x, tower.group.position.z, 0.8, 0.5);
   }
@@ -288,6 +292,7 @@ export class Game {
 
     this.gold += refund;
     this.hud.setGold(this.gold);
+    sound.play('sell');
     this.effects.explosion(pos, 0xffd76a, 1.6, 0.4);
     this.world.addPulse(pos.x, pos.z, 0.7, 0.4);
     this.hud.banner(`出售 +${refund} 金币`, 1000);
@@ -299,6 +304,7 @@ export class Game {
 
     this.state = 'wave';
     const n = this.waves.startNext();
+    sound.play('wave');
     this.hud.setWave(n, this.totalWaves);
     this.hud.setStartButton(false, `第 ${n} 波进行中…`);
     this.hud.banner(`第 ${n} 波 来袭`, 1500);
@@ -316,6 +322,7 @@ export class Game {
     this.enemies.push(enemy);
 
     if (type === 'boss') {
+      sound.play('boss');
       this.hud.banner('毁 灭 者 来 袭', 2000);
     }
   }
@@ -325,6 +332,7 @@ export class Game {
     this.gold += enemy.reward;
     this.hud.setKills(this.kills);
     this.hud.setGold(this.gold);
+    sound.play('kill');
   }
 
   update(dt, time) {
@@ -343,6 +351,7 @@ export class Game {
       const result = enemy.update(dt, time);
 
       if (result === 'leak') {
+        sound.play('leak');
         this.coreHp -= enemy.coreDamage;
         this.world.shieldHit();
         this.world.addPulse(0, 0, 1.4, 0.9);
@@ -377,7 +386,11 @@ export class Game {
 
     // ---- 防御塔开火 ----
     for (const tower of towers) {
-      tower.update(dt, time, this.enemies, this.effects, (e) => this.onKill(e));
+      tower.update(
+        dt, time, this.enemies, this.effects,
+        (e) => this.onKill(e),
+        (type) => sound.play('fire', type)
+      );
     }
 
     // ---- 清理本帧死亡的敌人 ----
@@ -412,6 +425,7 @@ export class Game {
         this.win();
       } else {
         this.state = 'build';
+        sound.play('waveClear');
         this.hud.banner(`第 ${this.waves.wave} 波清除`, 1400);
         this.hud.setStartButton(true, `开始第 ${this.waves.wave + 1} 波`);
       }
@@ -425,6 +439,7 @@ export class Game {
 
   win() {
     this.state = 'won';
+    sound.play('win');
     this.hud.setStartButton(false, '全部波次清除');
     this.hud.showOverlay(
       '守 住 了',
@@ -443,6 +458,7 @@ export class Game {
 
   lose() {
     this.state = 'lost';
+    sound.play('lose');
     this.waves.stop();
     this.hud.setStartButton(false, '核心已陷落');
     this.hud.showOverlay(

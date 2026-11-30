@@ -11,9 +11,16 @@ import { enemyGlobals } from './shaders/enemy.js';
 import { Menu } from './ui/Menu.js';
 import { MAPS } from './maps.js';
 import { loadSettings, saveSettings } from './settings.js';
+import { sound } from './audio/Sound.js';
 import { initVibeHub, getVibe, getUser, onCloudChange } from './net/vibehub.js';
 
 const settings = loadSettings();
+sound.setMuted(!settings.sound);
+
+// 浏览器要求音频在用户手势后才能启动
+const unlockSound = () => sound.unlock();
+window.addEventListener('pointerdown', unlockSound, { once: true });
+window.addEventListener('keydown', unlockSound, { once: true });
 
 if (!settings.started) {
   new Menu({
@@ -74,6 +81,20 @@ function startGame(settings) {
     window.__game = game;
     window.__world = world;
   }
+
+  // ---- 音效开关 ----
+  const soundBtn = document.getElementById('soundBtn');
+  const refreshSoundBtn = () => {
+    soundBtn.textContent = `音效：${settings.sound ? '开' : '关'}`;
+  };
+  refreshSoundBtn();
+  soundBtn.addEventListener('click', () => {
+    settings.sound = !settings.sound;
+    sound.setMuted(!settings.sound);
+    saveSettings(settings);
+    refreshSoundBtn();
+    if (settings.sound) sound.play('select');
+  });
 
   // ---- VibeHub 账号 ----
   const accountBtn = document.getElementById('accountBtn');

@@ -1,5 +1,6 @@
 import { MAPS, MAP_ORDER } from '../maps.js';
 import { DIFFICULTIES } from '../config.js';
+import { sound } from '../audio/Sound.js';
 
 const WAVE_OPTIONS = [5, 10, 15, 20];
 
@@ -19,6 +20,8 @@ export class Menu {
     this.refresh();
 
     document.getElementById('menuStart').addEventListener('click', () => {
+      sound.unlock();
+      sound.play('build');
       this.onStart(this.settings);
     });
   }
@@ -36,6 +39,7 @@ export class Menu {
       `;
       card.addEventListener('click', () => {
         this.settings.map = id;
+        sound.play('select');
         this.refresh();
       });
       this.mapList.appendChild(card);
@@ -51,6 +55,7 @@ export class Menu {
       btn.textContent = `${n} 波`;
       btn.addEventListener('click', () => {
         this.settings.waves = n;
+        sound.play('select');
         this.refresh();
       });
       this.waveList.appendChild(btn);
@@ -67,6 +72,7 @@ export class Menu {
       btn.innerHTML = `<b>${diff.name}</b><span>${diff.desc}</span>`;
       btn.addEventListener('click', () => {
         this.settings.difficulty = id;
+        sound.play('select');
         this.refresh();
       });
       this.diffList.appendChild(btn);

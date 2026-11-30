@@ -16,6 +16,7 @@ export class Tower {
     this.cooldown = 0;
     this.buff = 1;
     this.muzzleHeight = 1.05;
+    this.firing = false;
 
     this.group = new THREE.Group();
     this.group.position.set(cellX * CELL, 0, cellZ * CELL);
@@ -186,7 +187,7 @@ export class Tower {
     return best;
   }
 
-  update(dt, time, enemies, effects, onKill) {
+  update(dt, time, enemies, effects, onKill, onFire = () => {}) {
     this.cooldown -= dt;
 
     if (this.type === 'amp') {
@@ -199,11 +200,14 @@ export class Tower {
     if (this.type === 'laser') {
       const target = this.findTarget(enemies);
       if (target) {
+        if (!this.firing) onFire('laser'); // 光束开启瞬间触发一次
+        this.firing = true;
         target.damage(this.def.dps * this.damageScale * this.buff * dt);
         if (!target.alive) onKill(target);
         this.drawBeam(target.mesh.position);
-      } else if (this.beam) {
-        this.beam.visible = false;
+      } else {
+        this.firing = false;
+        if (this.beam) this.beam.visible = false;
       }
       if (this.beam) this.beamMat.uniforms.uTime.value = time;
       return;
@@ -217,11 +221,12 @@ export class Tower {
     );
 
     if (this.type === 'arc') {
-      this.fireArc(enemies, effects, onKill);
+      if (this.fireArc(enemies, effects, onKill)) onFire('arc');
       return;
     }
 
     if (hits.length === 0) return;
+    onFire(this.type);
 
     if (this.type === 'frost') {
       for (const e of hits) {
@@ -244,7 +249,7 @@ export class Tower {
 
   fireArc(enemies, effects, onKill) {
     let current = this.findTarget(enemies);
-    if (!current) return;
+    if (!current) return false;
 
     const hit = new Set();
     let damage = this.def.damage * this.damageScale * this.buff;
@@ -269,6 +274,7 @@ export class Tower {
     }
 
     this.head.rotation.y += 1.2;
+    return true;
   }
 
   findChainTarget(fromEnemy, enemies, hitSet) {
