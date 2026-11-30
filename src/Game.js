@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
   CELL, GRID_RADIUS, CORE_HP, TOWER_TYPES, TOWER_ORDER, DIFFICULTIES,
+  ABILITIES, ABILITY_ORDER,
 } from './config.js';
 import { blockedCells } from './maps.js';
 import { Enemy } from './gameplay/Enemy.js';
@@ -34,6 +35,10 @@ export class Game {
     this.selectedTower = null;
     this.blocked = blockedCells(map);
 
+    // 战术技能
+    this.cooldowns = Object.fromEntries(ABILITY_ORDER.map((id) => [id, 0]));
+    this.aiming = null;   // 正在瞄准的技能 id（轨道炮击）
+
     // 相机环绕（限制范围，保持俯视）
     this.controls = new OrbitControls(camera, renderer.domElement);
     this.controls.target.set(0, 0.5, 0);
@@ -65,6 +70,7 @@ export class Game {
       onSell: () => this.sellSelected(),
       onCloseTower: () => this.clearTowerSelection(),
       onSettings: () => reopenMenu(),
+      onAbility: (id) => this.useAbility(id),
     });
 
     this.hud.setGold(this.gold);
@@ -73,6 +79,7 @@ export class Game {
     this.hud.setKills(0);
     this.hud.select('laser');
     this.hud.setStartButton(true, '开始第 1 波');
+    this.hud.setAbilities(this.cooldowns, this.aiming);
 
     this.refreshBest();
     this.unsubscribeCloud = onCloudChange(() => this.refreshBest());
@@ -103,11 +110,21 @@ export class Game {
   }
 
   onKey(e) {
+    // 战术技能 Q/W/E
+    const abilityIndex = ['KeyQ', 'KeyW', 'KeyE'].indexOf(e.code);
+    if (abilityIndex >= 0 && ABILITY_ORDER[abilityIndex]) {
+      this.useAbility(ABILITY_ORDER[abilityIndex]);
+      return;
+    }
+
     const index = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].indexOf(e.code);
     if (index >= 0 && TOWER_ORDER[index]) {
       this.selectType(TOWER_ORDER[index]);
     } else if (e.code === 'Escape') {
-      if (this.selectedTower) {
+      if (this.aiming) {
+        this.aiming = null;
+        this.hud.setAbilities(this.cooldowns, this.aiming);
+      } else if (this.selectedTower) {
         this.clearTowerSelection();
       } else {
         this.hud.clearSelection();
@@ -179,6 +196,14 @@ export class Game {
 
   onClick(e) {
     if (this.state === 'won' || this.state === 'lost') return;
+
+    // 瞄准模式：点地面释放轨道炮击
+    if (this.aiming) {
+      const cell = this.pickCell(e);
+      if (!cell) return;
+      this.castStrike(cell.cx * CELL, cell.cz * CELL);
+      return;
+    }
 
     const tower = this.pickTower(e);
     if (tower) {
@@ -298,6 +323,96 @@ export class Game {
     this.hud.banner(`出售 +${refund} 金币`, 1000);
   }
 
+  // ============ 战术技能 ============
+  useAbility(id) {
+    if (this.state === 'won' || this.state === 'lost') return;
+    const def = ABILITIES[id];
+    if (!def) return;
+
+    if ((this.cooldowns[id] || 0) > 0) {
+      this.hud.banner(`${def.name} 冷却中`, 800);
+      return;
+    }
+
+    // 点击选点型技能：进入瞄准态，等待玩家点地面
+    if (def.targeted) {
+      this.aiming = this.aiming === id ? null : id;
+      this.hud.setAbilities(this.cooldowns, this.aiming);
+      if (this.aiming) this.hud.banner('点击地面选择轰炸位置', 1400);
+      return;
+    }
+
+    if (id === 'emp') this.castEmp(def);
+    else if (id === 'repair') this.castRepair(def);
+  }
+
+  castEmp(def) {
+    sound.play('emp');
+    const now = this.elapsed || 0;
+    for (const e of this.enemies) {
+      if (e.alive) e.stun(now, 3);
+    }
+    this.effects.ring(new THREE.Vector3(0, 0, 0), def.color, 24, 0.9);
+    this.world.addPulse(0, 0, 2.2, 1.2);
+    this.cooldowns.emp = def.cooldown;
+    this.hud.setAbilities(this.cooldowns, this.aiming);
+    this.hud.banner('EMP · 全场瘫痪', 1300);
+  }
+
+  castStrike(x, z) {
+    const def = ABILITIES.strike;
+    const pos = new THREE.Vector3(x, 0, z);
+    this.aiming = null;
+
+    sound.play('strike');
+    this.effects.beam(
+      new THREE.Vector3(x, 26, z), pos.clone().setY(0.5), def.color, 0.35, 0.14
+    );
+    this.effects.explosion(pos.clone().setY(0.6), def.color, def.radius * 1.3, 0.6);
+    this.effects.ring(pos, def.color, def.radius, 0.5);
+    this.world.addPulse(x, z, 1.8, 0.8);
+
+    let hitCount = 0;
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (!e.alive) continue;
+      const dx = e.mesh.position.x - x;
+      const dz = e.mesh.position.z - z;
+      if (Math.hypot(dx, dz) <= def.radius) {
+        if (e.damage(def.damage)) {
+          this.onKill(e);
+          this.effects.explosion(e.mesh.position, e.def.color, 1.8, 0.45);
+          e.dispose();
+          this.enemies.splice(i, 1);
+        }
+        hitCount++;
+      }
+    }
+
+    this.cooldowns.strike = def.cooldown;
+    this.hud.setAbilities(this.cooldowns, this.aiming);
+    this.hud.banner(hitCount ? `轨道炮击 · 命中 ${hitCount}` : '轨道炮击', 1200);
+  }
+
+  castRepair(def) {
+    if (this.coreHp >= CORE_HP) {
+      this.hud.banner('核心耐久已满', 900);
+      return;
+    }
+    sound.play('repair');
+    const before = this.coreHp;
+    this.coreHp = Math.min(CORE_HP, this.coreHp + def.heal);
+    const gained = Math.round(this.coreHp - before);
+
+    this.hud.setHp(this.coreHp, CORE_HP);
+    this.world.setCoreHealth(this.coreHp / CORE_HP);
+    this.effects.ring(new THREE.Vector3(0, 0, 0), def.color, 6, 0.7);
+    this.world.addPulse(0, 0, 1.2, 0.7);
+    this.cooldowns.repair = def.cooldown;
+    this.hud.setAbilities(this.cooldowns, this.aiming);
+    this.hud.banner(`核心修复 +${gained}`, 1200);
+  }
+
   startWave() {
     if (this.state !== 'build') return;
     if (this.waves.wave >= this.totalWaves) return;
@@ -337,6 +452,17 @@ export class Game {
 
   update(dt, time) {
     this.controls.update();
+    this.elapsed = time;
+
+    // 战术技能冷却
+    let cdChanged = false;
+    for (const id of ABILITY_ORDER) {
+      if (this.cooldowns[id] > 0) {
+        this.cooldowns[id] = Math.max(0, this.cooldowns[id] - dt);
+        cdChanged = true;
+      }
+    }
+    if (cdChanged) this.hud.setAbilities(this.cooldowns, this.aiming);
 
     if (this.state === 'won' || this.state === 'lost') {
       this.effects.update(dt, time);

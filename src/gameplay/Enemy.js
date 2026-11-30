@@ -46,6 +46,7 @@ export class Enemy {
     this.alive = true;
     this.slowUntil = 0;
     this.slowFactor = 1;
+    this.stunUntil = 0;       // EMP 瘫痪：完全停止移动，无视减速抗性
     this.hit = 0;
     this.phase = Math.random() * Math.PI * 2;
   }
@@ -59,6 +60,17 @@ export class Enemy {
     const dx = target.x - p.x;
     const dz = target.z - p.z;
     const dist = Math.hypot(dx, dz);
+
+    // 瘫痪优先级最高：期间完全静止
+    if (time < this.stunUntil) {
+      const p = this.mesh.position;
+      p.y = this.baseY + Math.sin(time * 9 + this.phase) * 0.05;
+      for (const mat of this.shaderMaterials) {
+        mat.uniforms.uTime.value = time;
+        mat.uniforms.uHit.value = 0.55;
+      }
+      return 'none';
+    }
 
     const speedMul = time < this.slowUntil ? this.slowFactor : 1;
     const step = this.speed * speedMul * dt;
@@ -112,6 +124,10 @@ export class Enemy {
     const effective = 1 - (1 - factor) * (1 - this.slowResist);
     this.slowUntil = Math.max(this.slowUntil, time + duration);
     this.slowFactor = Math.min(this.slowFactor, effective);
+  }
+
+  stun(time, duration) {
+    this.stunUntil = Math.max(this.stunUntil, time + duration);
   }
 
   dispose() {

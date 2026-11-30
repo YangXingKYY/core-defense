@@ -111,6 +111,29 @@ export const DIFFICULTIES = {
   hard: { id: 'hard', name: '困难', hp: 1.3, speed: 1.12, gold: 120, desc: '敌人更强，金币更少' },
 };
 
+// 战术技能：玩家在战斗中主动释放，按冷却时间恢复
+export const ABILITIES = {
+  emp: {
+    id: 'emp', name: 'EMP 脉冲', key: 'Q', icon: '◎',
+    cooldown: 18, color: 0x4ee6ff, targeted: false,
+    desc: '全场敌人瘫痪 3 秒',
+  },
+  strike: {
+    id: 'strike', name: '轨道炮击', key: 'W', icon: '✦',
+    cooldown: 14, color: 0xff7a4a, targeted: true,
+    radius: 3.4, damage: 120,
+    desc: '点选位置，范围轰炸',
+  },
+  repair: {
+    id: 'repair', name: '核心修复', key: 'E', icon: '✚',
+    cooldown: 26, color: 0x42ffa8,
+    heal: 25, targeted: false,
+    desc: '核心恢复 25 点耐久',
+  },
+};
+
+export const ABILITY_ORDER = ['emp', 'strike', 'repair'];
+
 // 波次配方：数量随波数增长，每 5 波和最后一波追加 Boss
 // 相位体从第 4 波起登场，Boss 波前会额外扎堆出现
 export function buildWave(n, totalWaves = TOTAL_WAVES) {

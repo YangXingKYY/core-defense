@@ -1,8 +1,9 @@
-import { TOWER_TYPES, TOWER_ORDER } from '../config.js';
+import { TOWER_TYPES, TOWER_ORDER, ABILITIES, ABILITY_ORDER } from '../config.js';
 
 export class HUD {
-  constructor({ onSelect, onStartWave, onUpgrade, onSell, onCloseTower, onSettings }) {
+  constructor({ onSelect, onStartWave, onUpgrade, onSell, onCloseTower, onSettings, onAbility }) {
     this.onSelect = onSelect;
+    this.onAbility = onAbility;
 
     this.goldEl = document.getElementById('gold');
     this.hpFill = document.getElementById('hpFill');
@@ -16,6 +17,7 @@ export class HUD {
     this.ovTitle = document.getElementById('ovTitle');
     this.ovSub = document.getElementById('ovSub');
     this.towerbar = document.getElementById('towerbar');
+    this.abilitybar = document.getElementById('abilitybar');
     this.settingsBtn = document.getElementById('settingsBtn');
 
     this.towerPanel = document.getElementById('towerPanel');
@@ -42,6 +44,26 @@ export class HUD {
       this.cards.set(type, card);
     }
 
+    // 战术技能栏
+    this.abilityCards = new Map();
+    for (const id of ABILITY_ORDER) {
+      const def = ABILITIES[id];
+      const card = document.createElement('div');
+      card.className = 'ability-card';
+      card.innerHTML = `
+        <div class="ab-icon" style="color:#${def.color.toString(16).padStart(6, '0')}">${def.icon}</div>
+        <div class="ab-body">
+          <div class="ab-name">${def.name}</div>
+          <div class="ab-desc">${def.desc}</div>
+        </div>
+        <div class="ab-key">${def.key}</div>
+        <div class="ab-cd"></div>
+      `;
+      card.addEventListener('click', () => this.onAbility(id));
+      this.abilitybar.appendChild(card);
+      this.abilityCards.set(id, card);
+    }
+
     this.startBtn.addEventListener('click', () => onStartWave());
     this.tpUpgrade.addEventListener('click', () => onUpgrade());
     this.tpSell.addEventListener('click', () => onSell());
@@ -53,6 +75,18 @@ export class HUD {
     this.selected = null;
     this.gold = 0;
     this.currentTower = null;
+    this.aiming = null;
+  }
+
+  // 更新技能冷却与瞄准态；cooldowns: { id: 剩余秒数 }
+  setAbilities(cooldowns, aiming) {
+    for (const [id, card] of this.abilityCards) {
+      const left = cooldowns[id] || 0;
+      const active = aiming === id;
+      card.classList.toggle('cooling', left > 0);
+      card.classList.toggle('aiming', active);
+      card.querySelector('.ab-cd').textContent = left > 0 ? Math.ceil(left) + 's' : '';
+    }
   }
 
   setGold(gold) {

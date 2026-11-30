@@ -177,6 +177,28 @@ export class Sound {
         );
         break;
 
+      // ---- 战术技能 ----
+      case 'emp':
+        // 电磁脉冲：高频扫频 + 下滑尾音
+        this.tone({ freq: 2400, end: 180, type: 'sawtooth', dur: 0.5, gain: 0.18 });
+        this.noise({ dur: 0.35, gain: 0.16, filter: 'highpass', freq: 1800 });
+        this.tone({ freq: 90, end: 50, type: 'sine', dur: 0.6, gain: 0.16, delay: 0.05 });
+        break;
+
+      case 'strike':
+        // 轨道炮击：呼啸 + 沉重轰爆
+        this.tone({ freq: 1200, end: 120, type: 'sawtooth', dur: 0.35, gain: 0.16 });
+        this.noise({ dur: 0.45, gain: 0.28, filter: 'lowpass', freq: 700, delay: 0.16 });
+        this.tone({ freq: 110, end: 40, type: 'sine', dur: 0.6, gain: 0.3, delay: 0.16 });
+        break;
+
+      case 'repair':
+        // 核心修复：温暖上行琶音
+        [440, 554, 659, 880].forEach((f, i) =>
+          this.tone({ freq: f, type: 'sine', dur: 0.32, gain: 0.17, delay: i * 0.08 })
+        );
+        break;
+
       // ---- 防御塔开火：分塔型音色 ----
       case 'fire':
         if (type === 'laser') {
