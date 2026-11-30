@@ -196,6 +196,58 @@ function buildBoss(color) {
   };
 }
 
+// ---- 相位体：高速轻盈的双环晶体 + 残影碎片 ----
+function buildPhantom(color) {
+  const group = new THREE.Group();
+  const accents = [];
+  const coreMat = createEnemyMaterial(color);
+
+  // 细长八面体核心
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), coreMat);
+  core.scale.set(0.72, 1.5, 0.72);
+  group.add(core);
+
+  const metal = track(metalMaterial(color), accents);
+  const glow = track(glowMaterial(color, 2.0), accents);
+
+  // 上下两道倾斜相位环
+  const ringA = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.022, 5, 30), glow);
+  ringA.rotation.set(Math.PI / 2.6, 0, Math.PI / 6);
+  ringA.position.y = 0.16;
+  group.add(ringA);
+
+  const ringB = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.018, 5, 28), glow);
+  ringB.rotation.set(Math.PI / 2.6, 0, -Math.PI / 6);
+  ringB.position.y = -0.16;
+  group.add(ringB);
+
+  // 三片悬浮残影
+  const shards = new THREE.Group();
+  for (let i = 0; i < 3; i++) {
+    const a = (i * Math.PI * 2) / 3;
+    const shard = new THREE.Mesh(new THREE.TetrahedronGeometry(0.14, 0), metal);
+    shard.position.set(Math.cos(a) * 0.62, Math.sin(a * 3) * 0.18, Math.sin(a) * 0.62);
+    shard.rotation.set(a, a * 1.4, 0);
+    shards.add(shard);
+  }
+  group.add(shards);
+
+  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), additiveGlow(color));
+  eye.position.set(0, 0, 0.34);
+  group.add(eye);
+
+  return {
+    group,
+    shaderMaterials: [coreMat],
+    accents,
+    spinners: [
+      { node: ringA, axis: 'y', speed: 2.6 },
+      { node: ringB, axis: 'y', speed: -2.6 },
+      { node: shards, axis: 'y', speed: -1.8 },
+    ],
+  };
+}
+
 export function buildEnemyModel(type, color) {
   switch (type) {
     case 'scout':
@@ -204,6 +256,8 @@ export function buildEnemyModel(type, color) {
       return buildBrute(color);
     case 'boss':
       return buildBoss(color);
+    case 'phantom':
+      return buildPhantom(color);
     default:
       return buildScout(color);
   }

@@ -93,6 +93,16 @@ export const ENEMY_TYPES = {
     radius: 1.15,
     color: 0xff2d2d,
   },
+  phantom: {
+    name: '相位体',
+    hp: 54,
+    speed: 2.6,
+    reward: 11,
+    damage: 3,
+    radius: 0.46,
+    color: 0x66f0d0,
+    slowResist: 0.6,   // 减速效果降低 60%，高速难缠
+  },
 };
 
 export const DIFFICULTIES = {
@@ -102,16 +112,23 @@ export const DIFFICULTIES = {
 };
 
 // 波次配方：数量随波数增长，每 5 波和最后一波追加 Boss
+// 相位体从第 4 波起登场，Boss 波前会额外扎堆出现
 export function buildWave(n, totalWaves = TOTAL_WAVES) {
   const scoutCount = 4 + Math.round(n * 1.8);
   const bruteCount = n >= 3 ? Math.floor((n - 2) * 1.1) : 0;
+  const phantomCount = n >= 4 ? Math.max(2, Math.floor((n - 3) * 1.1)) : 0;
   const bossCount = n % 5 === 0 || n === totalWaves ? 1 : 0;
 
   const queue = [];
-  const maxSide = Math.max(scoutCount, bruteCount);
+  const maxSide = Math.max(scoutCount, bruteCount, phantomCount);
   for (let i = 0; i < maxSide; i++) {
     if (i < scoutCount) queue.push('scout');
     if (i < bruteCount) queue.push('brute');
+    if (i < phantomCount) queue.push('phantom');
+  }
+  // Boss 波前插入快速相位体，制造节奏压力
+  if (bossCount && phantomCount) {
+    queue.splice(Math.max(0, queue.length - 3), 0, 'phantom', 'phantom');
   }
   for (let i = 0; i < bossCount; i++) queue.push('boss');
   return queue;

@@ -5,6 +5,7 @@ const SPIN = {
   scout: 1.5,
   brute: 0.8,
   boss: 0.35,
+  phantom: 2.4,
 };
 
 export class Enemy {
@@ -35,7 +36,9 @@ export class Enemy {
     this.accents = model.accents;
     this.spinners = model.spinners;
 
-    this.baseY = type === 'boss' ? 1.35 : type === 'brute' ? 0.8 : 0.7;
+    this.baseY =
+      type === 'boss' ? 1.35 : type === 'brute' ? 0.8 : type === 'phantom' ? 0.85 : 0.7;
+    this.slowResist = def.slowResist ?? 0;
     this.mesh.position.copy(path[0]);
     this.mesh.position.y = this.baseY;
     this.scene.add(this.mesh);
@@ -105,8 +108,10 @@ export class Enemy {
   }
 
   applySlow(time, factor, duration) {
+    // 减速抗性：把减速强度往 1（无减速）方向拉近
+    const effective = 1 - (1 - factor) * (1 - this.slowResist);
     this.slowUntil = Math.max(this.slowUntil, time + duration);
-    this.slowFactor = Math.min(this.slowFactor, factor);
+    this.slowFactor = Math.min(this.slowFactor, effective);
   }
 
   dispose() {

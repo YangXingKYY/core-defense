@@ -36,9 +36,22 @@ export const MAPS = {
       [[0, -11.2], [0, -7.2], [-7.2, -7.2], [-7.2, 7.2], [7.2, 7.2], [7.2, 0], [0, 0]],
     ],
   },
+  crossfire: {
+    id: 'crossfire',
+    name: '交叉火力',
+    desc: '四角斜入，长线拉扯',
+    theme: 0x66f0d0,
+    speed: 1.12,
+    paths: [
+      [[-7.9, -7.9], [-4.8, -4.8], [0, -4.8], [0, 0]],
+      [[7.9, -7.9], [4.8, -4.8], [0, -2.4], [0, 0]],
+      [[-7.9, 7.9], [-4.8, 4.8], [0, 2.4], [0, 0]],
+      [[7.9, 7.9], [4.8, 4.8], [0, 4.8], [0, 0]],
+    ],
+  },
 };
 
-export const MAP_ORDER = ['cross', 'snake', 'ring'];
+export const MAP_ORDER = ['cross', 'snake', 'ring', 'crossfire'];
 
 // 把每条路径覆盖的格子标记为不可建造
 export function blockedCells(map) {
