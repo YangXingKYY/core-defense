@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
-"""按学校模板生成实验一至实验六的实验报告。"""
+"""生成实验一至实验六的实验报告。"""
 
 import os
-import shutil
 from pathlib import Path
 from docx import Document
 from docx.shared import Pt, Cm, RGBColor
@@ -12,7 +11,6 @@ from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 
 ROOT = Path(__file__).resolve().parent.parent
-TEMPLATE = ROOT / "lab-shots" / "template.docx"
 SHOTS = ROOT / "lab-shots"
 OUT_DIR = ROOT / "lab-shots"
 
@@ -54,16 +52,56 @@ def shade_para(p, fill):
     pPr.append(shd)
 
 
+def build_cover(doc):
+    """在文档开头生成实验报告封面表格，替代旧的外部 template.docx。"""
+    t = doc.add_table(rows=7, cols=6)
+    t.style = "Table Grid"
+    t.alignment = WD_TABLE_ALIGNMENT.CENTER
+    t.autofit = False
+
+    def put(r, c, text, bold=False):
+        cell = t.cell(r, c)
+        cell.text = ""
+        p = cell.paragraphs[0]
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        run = p.add_run(text)
+        set_font(run, size=10.5, bold=bold)
+        return cell
+
+    def span(r, c1, c2):
+        return t.cell(r, c1).merge(t.cell(r, c2))
+
+    put(0, 0, "实验名称", bold=True)
+    span(0, 1, 2)                       # 实验名称值（fill_form -> rows[0].cells[1]）
+    put(0, 3, "成绩", bold=True)
+    span(0, 4, 5)
+    put(1, 0, "学    院", bold=True)
+    put(1, 3, "姓    名", bold=True)
+    put(2, 0, "专    业", bold=True)
+    put(2, 3, "学    号", bold=True)
+    put(3, 0, "实验目的", bold=True)
+    span(3, 1, 5)                       # 实验目的值（fill_form -> rows[3].cells[1]）
+    put(4, 0, "实验仪器(或环境)", bold=True)
+    span(4, 1, 5).text = (
+        "桌面电脑1台，支持WebGL 2.0；Windows 10/11；Chrome或Edge浏览器；"
+        "Node.js 18+、Vite、VS Code、Three.js；浏览器开发者工具。"
+    )
+    span(5, 0, 5).text = "实验简述(包括实验原理,实验过程,实验结果等)"
+    span(6, 0, 5)                       # 实验简述值（fill_form -> rows[6].cells[0]）
+
+    widths = [Cm(2.0), Cm(3.2), Cm(3.2), Cm(2.0), Cm(2.8), Cm(2.8)]
+    for i, w in enumerate(widths):
+        for r in range(7):
+            t.cell(r, i).width = w
+    return t
+
+
 class Report:
     def __init__(self, filename, name, goals, summary):
         self.path = os.path.join(OUT_DIR, filename)
-        shutil.copy(TEMPLATE, self.path)
-        self.doc = Document(self.path)
+        self.doc = Document()
+        build_cover(self.doc)
         self.fill_form(name, goals, summary)
-        # 删除模板自带的空白附页表格，改用正常段落排版
-        if len(self.doc.tables) > 1:
-            tbl = self.doc.tables[1]._element
-            tbl.getparent().remove(tbl)
         self.doc.add_page_break()
 
     def fill_form(self, name, goals, summary):

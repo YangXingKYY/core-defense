@@ -25,3 +25,7 @@ dist-ssr
 
 # WorkBuddy workspace data
 .workbuddy/
+
+# Python cache
+__pycache__/
+*.pyc
