@@ -1,0 +1,211 @@
+{
+  "categories": [
+    {
+      "icon": "🎮",
+      "id": "cat-game",
+      "name": "游戏"
+    },
+    {
+      "icon": "🛠️",
+      "id": "cat-app",
+      "name": "应用"
+    }
+  ],
+  "tags": [
+    {
+      "group": "model",
+      "id": "model-claude",
+      "name": "Claude"
+    },
+    {
+      "group": "model",
+      "id": "model-gemini",
+      "name": "Gemini"
+    },
+    {
+      "group": "model",
+      "id": "model-qwen",
+      "name": "Qwen"
+    },
+    {
+      "group": "model",
+      "id": "model-deepseek",
+      "name": "DeepSeek"
+    },
+    {
+      "group": "model",
+      "id": "model-kimi",
+      "name": "Kimi"
+    },
+    {
+      "group": "model",
+      "id": "model-glm",
+      "name": "GLM"
+    },
+    {
+      "group": "model",
+      "id": "model-llama",
+      "name": "Llama"
+    },
+    {
+      "group": "model",
+      "id": "model-other",
+      "name": "其他 AI 模型"
+    },
+    {
+      "group": "tool",
+      "id": "tool-codex",
+      "name": "Codex"
+    },
+    {
+      "group": "tool",
+      "id": "tool-claude-code",
+      "name": "Claude Code"
+    },
+    {
+      "group": "tool",
+      "id": "tool-cursor",
+      "name": "Cursor"
+    },
+    {
+      "group": "tool",
+      "id": "tool-windsurf",
+      "name": "Windsurf"
+    },
+    {
+      "group": "tool",
+      "id": "tool-lovable",
+      "name": "Lovable"
+    },
+    {
+      "group": "tool",
+      "id": "tool-bolt",
+      "name": "Bolt"
+    },
+    {
+      "group": "tool",
+      "id": "tool-v0",
+      "name": "v0"
+    },
+    {
+      "group": "tool",
+      "id": "tool-replit",
+      "name": "Replit"
+    },
+    {
+      "group": "tool",
+      "id": "tool-trae",
+      "name": "Trae"
+    },
+    {
+      "group": "tool",
+      "id": "tool-other",
+      "name": "其他工具"
+    },
+    {
+      "group": "model",
+      "id": "-tbPmsvBHOasCBSnak2vm",
+      "name": "Minimax"
+    },
+    {
+      "group": "model",
+      "id": "jTbRDGpYlWtdNIKg-VfwH",
+      "name": "GPT"
+    },
+    {
+      "group": "tool",
+      "id": "vl7GX_2xpyd_KnL1TqvJH",
+      "name": "OpenCode"
+    },
+    {
+      "group": "genre",
+      "id": "genre-action",
+      "name": "动作"
+    },
+    {
+      "group": "genre",
+      "id": "genre-adventure",
+      "name": "冒险"
+    },
+    {
+      "group": "genre",
+      "id": "genre-puzzle",
+      "name": "解谜"
+    },
+    {
+      "group": "genre",
+      "id": "genre-rpg",
+      "name": "角色扮演"
+    },
+    {
+      "group": "genre",
+      "id": "genre-strategy",
+      "name": "策略"
+    },
+    {
+      "group": "genre",
+      "id": "genre-casual",
+      "name": "休闲"
+    },
+    {
+      "group": "genre",
+      "id": "genre-simulation",
+      "name": "模拟"
+    },
+    {
+      "group": "genre",
+      "id": "genre-racing",
+      "name": "竞速"
+    },
+    {
+      "group": "genre",
+      "id": "genre-shooter",
+      "name": "射击"
+    },
+    {
+      "group": "genre",
+      "id": "genre-platformer",
+      "name": "平台跳跃"
+    },
+    {
+      "group": "genre",
+      "id": "genre-horror",
+      "name": "恐怖"
+    },
+    {
+      "group": "genre",
+      "id": "genre-text",
+      "name": "文字"
+    },
+    {
+      "group": "tool",
+      "id": "adWpMRbcBajxqp24oQhbO",
+      "name": "古法编程"
+    },
+    {
+      "group": "genre",
+      "id": "MyoDR8rKgGYK8geXyoJV8",
+      "name": "卡牌"
+    },
+    {
+      "group": "genre",
+      "id": "07_Rx1L99mGR1RGztO7GK",
+      "name": "横版"
+    },
+    {
+      "group": "genre",
+      "id": "bY2X7ZaJmHDDG1rn6gn0J",
+      "name": "2D"
+    },
+    {
+      "group": "genre",
+      "id": "lgepOkcPWANCSXngBgj84",
+      "name": "闯关"
+    },
+    {
+      "group": "tool",
+      "id": "qcYXDFa6fMjhNIVHT3T3F",
+      "name": "DeepseekHarness"
+    }
+  ]
+}

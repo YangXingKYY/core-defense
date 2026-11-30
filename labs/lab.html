@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>计算机图形学实验展示</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #05080f;
+        font-family: "Microsoft YaHei", "Segoe UI", sans-serif;
+        color: #d8f1ff;
+      }
+      #stage {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+      }
+      #hud {
+        position: fixed;
+        top: 28px;
+        left: 32px;
+        max-width: 640px;
+        pointer-events: none;
+      }
+      .eyebrow {
+        font-size: 12px;
+        letter-spacing: 4px;
+        color: #6fb7d6;
+        margin-bottom: 8px;
+      }
+      #title {
+        margin: 0;
+        font-size: 30px;
+        letter-spacing: 2px;
+        font-weight: 700;
+        color: #f2feff;
+        text-shadow: 0 0 18px rgba(78, 230, 255, 0.35);
+      }
+      #subtitle {
+        margin: 10px 0 0;
+        font-size: 14px;
+        line-height: 1.6;
+        color: #9fc9da;
+      }
+      #legend {
+        position: fixed;
+        left: 32px;
+        bottom: 28px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        background: rgba(6, 14, 28, 0.62);
+        border: 1px solid rgba(90, 200, 255, 0.22);
+        border-radius: 10px;
+        padding: 12px 16px;
+        font-size: 13px;
+        color: #c5e6f5;
+        line-height: 1.5;
+        max-width: 560px;
+        backdrop-filter: blur(6px);
+      }
+      .legend-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        flex: none;
+        box-shadow: 0 0 8px currentColor;
+      }
+      #columns {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+      }
+      #columns .col {
+        position: absolute;
+        top: 170px;
+        transform: translateX(-50%);
+        font-size: 16px;
+        letter-spacing: 2px;
+        color: #eaffff;
+        text-shadow: 0 0 12px rgba(78, 230, 255, 0.6);
+      }
+      #badge {
+        position: fixed;
+        right: 30px;
+        bottom: 26px;
+        font-size: 11px;
+        letter-spacing: 1px;
+        color: #5f8fa4;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="stage"></canvas>
+    <div id="hud">
+      <div class="eyebrow" id="eyebrow"></div>
+      <h1 id="title"></h1>
+      <p id="subtitle"></p>
+    </div>
+    <div id="legend"></div>
+    <div id="columns"></div>
+    <div id="badge">Three.js r187 · WebGL 2.0 · 1600×900</div>
+    <script type="module" src="/src/labs/main.js"></script>
+  </body>
+</html>

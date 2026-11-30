@@ -1,0 +1,101 @@
+{
+  "renderer": "ANGLE (Intel, Intel(R) UHD Graphics (0x0000A788) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "vendor": "Google Inc. (Intel)",
+  "maxTextureSize": 16384,
+  "maxAnisotropy": 16,
+  "viewport": [
+    1280,
+    720
+  ],
+  "octaves": {
+    "2": {
+      "avg": 0.725,
+      "p95": 0.813,
+      "min": 0.625,
+      "reps": 8
+    },
+    "4": {
+      "avg": 1.155,
+      "p95": 1.188,
+      "min": 1.088,
+      "reps": 8
+    },
+    "6": {
+      "avg": 1.696,
+      "p95": 1.725,
+      "min": 1.625,
+      "reps": 8
+    },
+    "8": {
+      "avg": 2.218,
+      "p95": 2.25,
+      "min": 2.113,
+      "reps": 8
+    }
+  },
+  "resolution": {
+    "1600x900": {
+      "avg": 1.695,
+      "p95": 1.737,
+      "min": 1.625,
+      "reps": 8
+    },
+    "800x450": {
+      "avg": 0.452,
+      "p95": 0.488,
+      "min": 0.425,
+      "reps": 8
+    }
+  },
+  "texture": {
+    "256": {
+      "avg": 0.091,
+      "p95": 0.1,
+      "min": 0.075,
+      "reps": 16,
+      "vramMiB": 0.33,
+      "vramMiBNoMip": 0.25
+    },
+    "512": {
+      "avg": 0.091,
+      "p95": 0.106,
+      "min": 0.081,
+      "reps": 16,
+      "vramMiB": 1.33,
+      "vramMiBNoMip": 1
+    },
+    "1024": {
+      "avg": 0.092,
+      "p95": 0.113,
+      "min": 0.087,
+      "reps": 16,
+      "vramMiB": 5.33,
+      "vramMiBNoMip": 4
+    },
+    "2048": {
+      "avg": 0.096,
+      "p95": 0.119,
+      "min": 0.081,
+      "reps": 16,
+      "vramMiB": 21.33,
+      "vramMiBNoMip": 16
+    }
+  },
+  "errors": [
+    {
+      "label": "类型不匹配（vec2 = float）",
+      "ok": false,
+      "log": "ERROR: 0:4: '=' : dimension mismatch ERROR: 0:4: '=' : cannot convert from 'highp float' to 'highp 2-component vector of float'"
+    },
+    {
+      "label": "未声明变量 uTime",
+      "ok": false,
+      "log": "ERROR: 0:4: 'uTime' : undeclared identifier"
+    },
+    {
+      "label": "除以零常量",
+      "ok": true,
+      "log": "WARNING: 0:4: '/' : Divide by zero during constant folding"
+    }
+  ]
+}

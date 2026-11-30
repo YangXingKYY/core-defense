@@ -1,0 +1,549 @@
+VibeHub 高性能联机游戏开发规范
+=================================
+
+本文件是给 AI 的完整开发规范。为 VibeHub 开发任何游戏前必须通读并遵守。
+
+当前版本：3.9.1（通用数据查询与作者自定义服务端函数，需迁移0075和0076）。
+发布通道：稳定版。
+
+# 通用数据集合（3.9.0）
+
+3.9.0 接入契约；平台部署需要迁移 0075 + 0076。
+集合负责持久化、权限与查询；本文的“作者自定义服务端函数”契约负责作者自己的业务逻辑和多记录事务。
+排行榜、阵容、地图、背包、商店都由作者的数据与代码组合，不增加玩法专属接口。
+
+## 声明
+
+作者在自己的游戏中登录后调用 define，或通过 Agent 管理 API 声明；普通玩家只 open。
+
+```js
+await vibe.collections.define("scores", {
+  fields: {
+    score: { type: "number", min: 0, max: 1000000 },
+    mode: { type: "string", maxLength: 32 },
+    replay: { type: "json", optional: true },
+  },
+  read: "public", write: "owner", sortField: "score", filterField: "mode", update: "max",
+  maxRecordsPerPlayer: 10, maxRecords: 10000,
+});
+```
+
+- 字段：number（有限 min/max，±1e12 内）、string（maxLength 1–1024）、boolean、json。
+  json 可包含数组和嵌套对象，游戏语义由作者 JS 校验；optional:true 可省略，默认必填，拒绝额外字段。
+  最多 16 个顶层字段、32 层嵌套、8192 个 JSON 节点；每条记录最多 8 KiB。
+- read:public 同作品已授权玩家可读，owner 本人可读，server 仅函数可读。
+- write:owner 维护本人记录，creator 仅作者维护自己的记录，server 仅函数修改。
+  玩家不能用普通 put/remove 绕过函数改 server 数据；作者仍能停用或删除整个集合。
+- 每作品最多 64 集合，每集合 10000 条，每玩家默认 1 条、可配置至 1000 条。
+- 集合名 1–48 位小写字母/数字/连字符且字母开头；key 为 1–64 位字母/数字/下划线/连字符。
+- 定义不可变，相同声明可重复；更换结构/权限需新集合或由作者迁移后删除旧集合。
+  sortField 必須是非可选 number，filterField 为非可选 string（最多128字符），支持旧 query 索引。
+
+## 写入与读取
+
+```js
+const scores = vibe.collections.open("scores");
+await scores.put("normal", { score: 12800, mode: "normal" });
+const { record } = await scores.get("normal");
+```
+
+max/min 只在 sortField 严格改善时替换整条记录；同分保留旧附加字段，不自动按 mode 分组，不同模式
+使用不同 key。replace（默认）写入需 expectedVersion：新建为0，更新还需读取到的 expectedId。
+
+```js
+await collection.put("active", value, {
+  expectedVersion: old ? old.version : 0, expectedId: old ? old.id : undefined,
+});
+```
+
+即时相同重试返回已保存记录；发生后续修改返回409 VERSION_CONFLICT，重新读取后合并。
+record 含 id/ownerId/key/value/version/createdAt/updatedAt，不返回邮箱。get(key,ownerId?) 默认本人；
+可指定其他玩家公开记录。remove(key,{expectedVersion,expectedId,ownerId?}) 允许本人撤回或作者删除。
+删除重建会换ID，旧更新/删除不会误改新记录。这不是交易幂等账本，交易使用 functions.call。
+
+## 多条件查询与聚合
+
+```js
+const page = await scores.find({
+  where: [
+    { field: "mode", op: "in", value: ["normal", "hard"] },
+    { field: "score", op: "gte", value: 1000 },
+  ],
+  orderBy: [{ field: "score", direction: "desc" }, { field: "mode", direction: "asc" }],
+  limit: 20, offset: 0,
+});
+const totals = await scores.aggregate({
+  where: [{ field: "mode", op: "eq", value: "normal" }],
+  metrics: [{ op: "count" }, { op: "max", field: "score" }, { op: "avg", field: "score" }],
+});
+```
+
+- find：最多8个 AND 条件，eq/ne/gt/gte/lt/lte/in，in最多20值；最多3个排序字段，末尾追加ID升序。
+  支持任意已声明的顶层标量，值必须匹配类型；可选字段缺失按SQL NULL语义处理。
+- 返回 records/nextOffset；limit默认20最多50，offset最多10000，动态分页不是固定快照。
+- aggregate：最多8个 count/sum/avg/min/max 指标，返回同序 metrics（op/field/value）。count计记录
+  而非去重玩家，其他指标要求number，空集合count=0、其他null。不保证超过JS安全整数后仍精确。
+- 两者遵守 owner/server 读权限，mine:true限制本人；find还可excludeSelf。
+- query 保留 filter精确匹配、sortField排序和nextCursor；sample保留filter/excludeSelf随机抽样，
+  默认及上限20条，无游标。可能不足或为空；不保证跨请求不重复，同玩家可有多条记录。
+- 不支持全文检索、跨集合JOIN、嵌套JSON路径、groupBy。find/aggregate使用参数化SQL，但任意字段
+  可能扫描集合，受10000条容量和5秒SQL超时限制，不承诺大规模性能；高频大榜优先使用索引query。
+
+## 阵容池、生命周期与可信边界
+
+用 rules:string + lineup:json 的replace集合保存每人的active阵容；sample按rules筛选抽对手。
+战斗开始后保留快照，不每帧重读。只发布玩家主动公开的字段，不复制完整私人存档。
+owner可写的数据仍为玩家自报；可信资产放write:server集合，由作者函数验证并修改。
+旧save/global原行为不变，不自动扫描私人存档。房主提交也不能自动视为真实战绩。
+
+describe() 返回集合信息；configure(false/true) 停用/恢复。作者永久删除需先停用，再drop(集合ID)，
+会级联删除记录、释放名称及配额，不可撤销。引用旧ID的函数会拒绝执行，重建同名集合也不会自动
+重新绑定，需作者重新发布函数。没有自动schema迁移或用户级发布封禁。
+
+所有操作POST /api/sdk/collections，使用游戏Bearer、响应不缓存。每玩家每作品60次/分钟，写入额外
+30次/分钟，429返回Retry-After。请求最多16KiB。集合写入锁父集合行，配额与修改同事务。
+
+验证：`bun run test:sdk:collections`。Windows可设置PUPPETEER_EXECUTABLE_PATH指向本机Chrome。
+包含临时PostgreSQL迁移/集成、运行时隔离与浏览器检查，不使用生产库。发布还需通过生产双玩家验收。
+
+
+# 作者自定义服务端函数（3.9.0）
+
+平台部署需迁移0076；本文的通用集合需0075。
+平台按运行开关开放函数；返回 FUNCTION_DISABLED 表示当前未开放，请联系站长。
+作者用普通JavaScript实现自己的结算规则，不为每种玩法新增平台接口或配置语言。
+
+## 执行模型与权限
+
+源码为同步函数表达式 `(ctx,input) => { ... }`，支持普通JS条件、循环、数组、对象和计算。
+ctx.get/put/remove/query/find/aggregate 在函数内同步返回，底层通过QuickJS Asyncify等待宿主数据库。
+不要使用async/await、import、require、fetch、定时器、文件或环境变量，不执行玩家提交的源码。
+ctx.userId 为真实调用者，ctx.now 为本次执行开始的服务器毫秒时间，不接受客户端覆盖。
+
+一次调用的读取、检查、修改及成功回执在同一PostgreSQL事务。越权、异常、配额、超时或非法写入
+均回滚，即使源码catch了数据库错误也不能部分提交。同作品函数串行执行，访问集合按ID预先加锁，
+适合低频结算和商店，不能承载实时物理模拟、无限运行或大吞吐交易。
+
+每个函数声明access项：`{collection,read:"self"|"all",write:"none"|"self"|"all"}`。
+发布时绑定集合ID，仅当前作品；self限定调用者，all允许其他玩家，作者须自己校验业务权限。
+函数写入只允许write:server集合，普通SDK put/remove无法绕过。读取owner可写数据并不会使它可信。
+特殊ownerId="shared"映射作品作者账号，可用于共享商品目录。
+
+- ctx.get(collection,key,ownerId?) 返回record|null，默认调用者。
+- ctx.put(collection,key,value,ownerId?) 返回保存的record，保留字段/配额/max/min规则；replace在事务
+  中不需要客户端CAS参数。ctx.remove(collection,key,ownerId?)删除记录。
+- ctx.query/find/aggregate(collection,options)与集合接口一致；self读权限强制mine:true。
+- 每次最多32次数据操作，可跨集合、跨玩家，但不可跨作品、执行SQL或扩展宿主接口。
+
+## 作者管理API
+
+`/api/agent/backend` 要求主站作者会话或账号级API Token；游戏Bearer和project-deploy Token不能发布
+函数。账号Token只保存在作者Agent环境，不能打包进游戏。workId是作品ID，不是slug。
+GET `?workId=...` 返回该作者作品的集合及函数源码、版本、权限。
+
+POST支持：
+
+```js
+// 声明集合：也支持describe/configure/drop，不能通过此入口直接写权威余额。
+{ op: "collection", workId, request: {
+  op: "define", collection: "wallets", definition: {
+    fields: { balance: {type:"number",min:0,max:1000000} }, read:"owner",write:"server"
+  }
+}}
+// 发布函数
+{ op: "publish", workId, function: {name,source,access,callers:"players",expectedVersion:0,enabled:true} }
+// 作者测试或调用作者专用函数，调用者仍是作者，不能伪装玩家。
+{ op: "call", workId, request: {name,input,requestId} }
+```
+
+首次expectedVersion=0；更新带GET读到的version。每次发布递增，过期返回409。
+停用时提交当前source/access/callers、expectedVersion以及enabled:false，保留其他配置。
+源码只保存当前版本，作者应在Git维护历史；回滚是重新发布旧源码，不自动回滚数据。
+发布不执行源码，语法/运行错误由调用返回；用测试集合验证后再开放玩家调用。
+管理入口每账号30次/分钟，源码最多65536字符、请求128KiB，最多64函数、每函数8个集合。
+
+## 购买示例
+
+先声明wallets（balance:number，read:owner/write:server）、inventory（owned:boolean，
+read:owner/write:server，maxRecordsPerPlayer:100）、catalog（price:number，read:public/write:server，
+maxRecordsPerPlayer:100）。商品和初始余额由callers:creator的初始化函数写入，不允许玩家随意加币。
+
+```js
+const source = `(ctx, input) => {
+  const item = ctx.get('catalog', input.itemId, 'shared');
+  if (!item) throw new Error('商品不存在');
+  if (ctx.get('inventory', input.itemId)) throw new Error('已经拥有');
+  const wallet = ctx.get('wallets', 'balance');
+  if (!wallet || wallet.value.balance < item.value.price) throw new Error('余额不足');
+  ctx.put('wallets', 'balance', { balance: wallet.value.balance - item.value.price });
+  ctx.put('inventory', input.itemId, { owned: true });
+  return { paid: item.value.price };
+}`;
+const body = { op:"publish", workId, function: {
+  name:"buy", source, expectedVersion:0, callers:"players", enabled:true,
+  access:[
+    {collection:"catalog",read:"all",write:"none"},
+    {collection:"wallets",read:"self",write:"self"},
+    {collection:"inventory",read:"self",write:"self"}
+  ]
+}};
+// Agent读取本地JS文件并JSON序列化source，不必手工转义。
+```
+
+游戏内：
+
+```js
+// 一次购买生成并保存ID；网络重试必须沿用同一ID及相同input。
+const requestId = crypto.randomUUID();
+const response = await vibe.functions.call("buy", {itemId:"skin-a"}, {requestId});
+// {result:{paid:15},version:1,replayed:false}
+```
+
+SDK不自动生成/替换requestId。成功回执与修改同事务；相同作品/玩家/ID及name/input返回旧结果，
+即使函数已更新或停用。不同输入复用ID返回409 REQUEST_ID_REUSED。失败调用不保存成功回执，重试
+会重新执行。换ID是新请求，不能防重复领奖；函数须另存matchId/奖励事件并在事务内检查、消费。
+回执长期保留，每作品100000条，达到上限拒绝新调用，不静默淘汰旧幂等记录；大规模运行前需要
+扩容或明确保留窗口。账号/作品删除会清理所属回执。
+
+## 资源边界与部署
+
+quickjs-emscripten 0.32.0在独立Node子进程中运行QuickJS/WASM，不继承主站秘密，不向guest暴露
+Node对象；每次创建并销毁独立的QuickJS runtime/context。WASM最大64MiB、guest堆8MiB、栈256KiB、V8 old-space48MiB。
+guest执行片段累计墙钟预算约250ms（从guest执行开始，不含初始化和数据库等待，但包含调度等待），子进程启动后总时限5s，单SQL超时5s。
+终止后还会等已发出的数据库操作结束并回滚，因此HTTP耗时可能更长。每实例最多4个函数子进程，
+函数调用及发布在申请数据库连接前，经过进程共享准入：最多4个在途事务、同作品最多1个；等待队列全局最多32个、每作品最多4个，排队最多2秒，满额或超时返回503 FUNCTION_BUSY。等待请求不占数据库连接；名额在事务提交/回滚结束后释放。该限制不覆盖普通集合操作，也不是多实例全局容量限制。每玩家每作品20次/分钟，作品合计120次/分钟；多实例前需共享限流。
+调用请求/结果各16KiB，宿主数据库操作请求32KiB；SQL范围及查询容量同集合契约。
+
+生产每次通过Linux Landlock/seccomp启动受限子进程，只能读取固定运行依赖，不能读取主站文件、写文件、联网或创建其他进程。启动自检失败则拒绝启用函数，无不隔离回退。生产禁用进程复用；SDK_FUNCTION_REUSE=1只用于非生产实验。
+生产默认SDK_FUNCTIONS_MODE=off，可设allowlist并填写SDK_FUNCTIONS_WORK_ALLOWLIST作品ID，或设all；模式开关覆盖发布与执行。内核隔离与主站仍共享容器资源，不能视为独立机器。运行日志不包含代码、输入或令牌。
+依赖通过patches/修正QuickJS 0.32.0异步runtime销毁顺序，销毁完成后才返回成功；安装必须保留patchedDependencies和锁文件。
+Dockerfile额外携带scripts/runtime和QuickJS依赖；单独复制.next/standalone不足以运行函数。
+Windows开发需Node可用，生产镜像已有Node22。运行`bun run test:sdk:collections`，发布还需
+两个真实玩家验收。
+
+这是通用的受控业务执行，不是无限云计算。作者可实现任务、转移、统计与自己的战斗算法，但平台
+不会自动判断“我赢了/玩了十分钟”为真。必须验证客户端操作、服务端状态或可信结果，才能据此发奖。
+目前没有现成钱包UI、持续游戏服务器、外部包/网络、后台任务、自动业务防作弊或自动数据迁移。
+
+
+一、红线（必须遵守，违反会导致服务器被打挂）
+------------------------------------------
+
+禁止：
+1. 禁止自建后端、自建数据库、直连 WebSocket。一切后端能力用 VibeHub SDK。
+2. 禁止用 setInterval(fetch) / 定时轮询来同步游戏实时状态。
+3. 禁止把高频对局状态（坐标、速度、比分、每帧数据、操作流）写进数据库。
+   这些必须走 P2P（room.send），不经过服务器。
+4. 禁止在渲染循环里用 UI 框架状态驱动游戏；用 Canvas + requestAnimationFrame。
+
+必须：
+1. 必须引入 SDK，且必须用【绝对地址】（游戏页面在 vibeapps 域，相对路径会 404）：
+   <script src="https://gamesvibe.app/sdk/v3/vibehub.js"></script>
+   禁止写 /sdk/v3/vibehub.js 这种相对路径。
+2. 登录、存档、排行榜、联机、匹配，全部通过 window.VibeHub。
+3. 开发前必须声明同步模型（见第二节），并说明理由。
+
+托管运行约束：
+- VibeHub 支持 HTML/CSS/JS、Canvas、WebGL/WebGL2、WebAssembly，以及 Three.js、Babylon.js、
+  Havok WASM、Godot Web 等浏览器引擎/库。WebGPU 可用性仍取决于玩家的浏览器与设备。
+- 托管的 Godot 多线程构建会自动识别。其他 pthread/多线程 WASM 若无法稳定自动识别，在构建
+  根目录加入 vibehub.json，内容为 {"runtime":"isolated"}；只允许 auto/isolated，最大 64 KiB。
+  无效清单会警告并回退自动检测，不会阻断发布。
+- Godot Web 导出必须关闭 Progressive Web App > Enable Cross Origin Isolation Headers；可以继续
+  启用 PWA 和线程。VibeHub 已在隔离路径提供 COOP/COEP，该 Godot Service Worker 会在首次访问后
+  拦截跨源 SDK，造成第一次登录正常、重新打开后 SDK 初始化失败。网页、CLI 与服务端会精确检测并以
+  GODOT_PWA_SDK_CONFLICT 拒绝此类构建，平台不会自动改写作者文件。
+- 外部 URL 项目不能保证 SharedArrayBuffer；需要多线程时请上传完整构建目录。
+- .wasm/.gltf/.glb/.ktx/.ktx2/.hdr/.wgsl 使用对应 MIME。大体积脚本、模型、纹理和 WASM
+  使用带 8～64 位十六进制内容哈希的文件名，以获得长期 immutable 缓存；HTML 保持稳定文件名。
+- 中文等非拉丁文本必须随作品打包对应字体，并在 Theme 默认字体或 fallback 中配置；
+  不能依赖玩家设备的系统字体。
+
+VibeNet 公共浏览器中继（SDK 内置，自动兜底，游戏无需写任何中继代码）：
+- ✅ 默认开启：主站与官方 SDK 页面匿名贡献同一个全局节点池，节点可跨作品被发现。
+- ✅ 匿名节点只有绑定临时 peerId 的短期能力凭证，不需要公开用户身份。
+- ✅ 登录、退出和 Room 生命周期不启动或停止贡献；不要求贡献证明才能使用。
+- ✅ 直连断了自动切主 relay，暖备立即接替失败主路径，恢复后短暂双发再切回 P2P。
+- ✅ 断线自动重连（指数退避 1s→60s，最长等待 120s）。
+- 内部实现细节见第六节。
+
+二、同步模型（三选一，开工前必须声明）
+------------------------------------
+
+1. host-authority（房主权威）
+   - 适用：棋牌、你画我猜、答题、回合制、有裁判、要防作弊。
+   - 拓扑：host。玩家把"输入"发给房主，房主演算并广播"权威状态"，其他人只应用。
+   - 写法：if (room.isHost) { 收输入→演算→广播 } else { 收状态→渲染 }
+
+2. state-sync（状态同步 / 房主中继快照）
+   - 适用：实时对战（贪吃蛇、坦克、弹幕、IO 类）。
+   - 拓扑：host。房主 15~20Hz 跑游戏循环并广播"快照"，客户端插值渲染。
+   - 写法：房主 setInterval 15-20Hz 演算 + room.sendRealtime({t:'snap', ...})；
+     客户端收快照插值，不回写、不读库。
+   - 这是实时游戏的首选。
+
+3. lockstep（帧同步）
+   - 适用：严格 1v1、逻辑确定性的对抗（格斗、RTS 简化）。
+   - 拓扑：mesh。互发"输入"，各自确定性演算。
+   - 慎用：要求完全确定性（定点数/固定随机种子），否则状态发散。一般优先用 state-sync。
+
+决策树：
+- 有裁判/要防作弊/回合制 → host-authority
+- 实时动作、多人 → state-sync
+- 严格 1v1 且逻辑可完全确定 → lockstep（否则仍用 state-sync）
+
+三、性能规范
+------------
+
+1. 实时状态：走 P2P，绝不写库、绝不轮询。
+   - 快照频率 15-20Hz；输入上行 ≤30Hz；presence 心跳由 SDK 内建，无需自己实现。
+   - 连续输入、位置和权威快照用 room.sendRealtime()；拥塞时允许丢旧包并保留最新状态。
+   - 开火、伤害、道具、回合切换、结算和聊天用可靠有序的 room.send()。
+   - 新游戏必须按“状态可丢、事件不可丢”拆分消息；不要把两者塞进同一个快照。
+2. 数据落库：只写"需要跨玩家持久"的数据。
+   - 玩家存档/皮肤/最高分 → vibe.save
+   - 当局结果/房间元数据 → room.data（房主写）
+   - 全服排行榜/配置 → vibe.global（权威方/创作者写，所有人读）
+3. 玩家自报排行榜与阵容池使用 collections（见文末完整契约）；global 没有自动汇总服务。房主也不等于可信服务器，正式奖励不可直接信任客户端结果。
+4. 渲染：Canvas + requestAnimationFrame；游戏循环与 UI 状态分离。
+
+四、SDK 速查（网络操作 async，全局 window.VibeHub）
+--------------------------------------------------
+
+三种标识（不要混用）：
+  - 项目 slug：例如 god-descend。来源是试玩地址
+    https://apps.gamesvibe.app/god-descend/ 的第一段路径、创作者中心“我的项目”或
+    vibehub list。VibeHub.init({ work })、CLI update/remove --slug 和试玩路径都使用它。
+  - 作品 ID / workId：例如 QmVTsaXyae9u0Wb366hZB，出现在主站 /works/QmVT... 和
+    /play/QmVT...。它只供主站详情/评论/统计和 SDK token 内部隔离使用；不要传给 SDK
+    init 或 CLI --slug。
+  - 项目 ID / projectId：上传 API 内部标识，由官方 CLI 自动管理，普通创作者不手填。
+  - SDK 参数名虽然是 work，实际语义是“项目 slug”。授权时 work 必须与 vibeapps 试玩
+    路径第一段相同，否则会显示“回跳地址不受信任”。
+  - slug 可能是随机字符串或带后缀；必须从创作者中心或 vibehub list 复制，不能从标题猜，
+    也不能复制主站 /works/ 或 /play/ 后面的作品 ID。
+  - 服务端在授权成功后把 slug 映射到同一项目已有的内部 workId。把误填的作品 ID 修正为
+    对应 slug 不会清空该项目的云存档；只有换成另一项目的 slug 才会进入另一份数据。
+
+初始化与登录：
+  const vibe = await VibeHub.init({ work: 'god-descend' }); // 必须填项目 slug
+  VibeHub.version;                     // 当前为 3.9.1
+  VibeHub.channel;                     // beta / stable / unknown
+  const user = await vibe.login();   // {id, name, image}，与公开个人资料一致；token 仅驻留当前页面内存
+  // 用户主动退出时调用 vibe.logout()；它不会退出 VibeHub 主站
+  vibe.isLoggedIn();                 // 当前 SDK 实例是否已登录
+  const stop = vibe.onAuthChange(user => {}); // 登录收到 user，退出收到 null；stop() 取消监听
+
+认证 UI：
+  - SDK 不注入样式或固定 UI；游戏至少提供登录按钮、退出按钮和当前账号状态。
+  - init() 默认在 VibeHub 游玩页尝试恢复本设备已记住的授权，最多等待 2 秒；成功后 user/isLoggedIn() 已就绪。autoLogin:false 关闭此尝试。
+  - 未登录、未授权、会话过期、超时或独立打开游戏时保持游客，不主动弹窗。登录按钮调用 login()；已登录时直接返回 user。
+  - 首次授权可勾选“下次自动登录此游戏”，绑定主站当前会话与作品，30 天内使用时续期。重新打开网站游玩页即可恢复。
+  - token 不写 localStorage/sessionStorage；只在主站保存授权记忆，游戏只拿 2 小时内存 token。共享作品 origin 不提供完整 DOM 隔离。
+  - logout() 同步清除当前实例的 token、用户、player 缓存和旧 SDK 遗留 token；同时写入不含身份或凭证的本机退出标记，并异步撤销此设备的该作品授权记忆。不删除云存档。
+  - 本机退出标记在再次手动登录成功后清除，即使退出请求断网也不会自动重新登录。游戏必须监听 onAuthChange，并在 init 后先读取 user 渲染初始账号状态。
+  - 独立打开作品、iframe 自行导航或浏览器不支持消息通道时，保留显式授权；共享作品域不允许无凭证、仅凭 slug 静默换取账号。
+  - logout() 不退出 VibeHub 主站，也不自动 room.leave()；收到 null 后由游戏处理当前对局。
+  - SDK 不注入固定样式 UI；公开类型位于 /sdk/v3/vibehub.d.ts，浏览器下载的源码带实现注释。
+  - 最小绑定模式：
+      loginButton.addEventListener('click', () => vibe.login());
+      logoutButton.addEventListener('click', () => vibe.logout());
+      vibe.onAuthChange(user => {
+        status.textContent = user ? `已登录：${user.name}` : '未登录';
+        loginButton.hidden = !!user;
+        logoutButton.hidden = !user;
+      });
+
+三层数据（get(key,ns?) / set(key,val,options?) / set(key,val,ns,options?) / all(ns?) / remove(key,ns?)）：
+  vibe.save.*     玩家自己的数据，本人读写
+  room.data.*     单局共享数据，仅房主可写；同作品且知道 roomId 的登录玩家可读
+  vibe.global.*   全游戏数据，创作者写、所有人读
+  注意：读取后做版本兼容（if(p&&!p.v2) p={...}），SDK 不自动迁移。
+
+  批量读取：vibe.save.get(["skin","progress"]) 一次取多个 key。
+  客户端缓存：get() 走 LRU 缓存（256 条），重复读不产生网络请求。
+  Room TTL：room scope 默认 24h 过期，可传 { ttl: 秒数 } 自定义。过期数据自动失效。
+
+联机（WebRTC P2P + VibeNet 中继）：
+  const room = await vibe.room.join(roomId, { topology: 'host'|'mesh' });  // 默认 host, relay 自动开启
+  room.onMessage((msg, fromId) => {});   // 收消息
+  room.onPeer(({type, id, reason, detail}) => {});  // 'join'|'leave'|'connecting'|'reconnecting'|'relay'|'error'
+  room.send(obj);                         // 广播
+  room.send(obj, peerId);                 // 发给指定人
+  room.peers();                           // [{id, open, latency, relay, role?, score?, reconnecting}]
+  room.networkStats();                    // 逐目标 direct/relay、共同 Relay、连接槽位与切换状态
+  await room.diagnostics();               // RTC/ICE 状态和候选类型（不返回候选 IP）
+  room.reconnect(peerId);                 // 手动重连
+  room.isHost;  room.peerId;  room.leave();
+  room.state.set/get/on/off/snapshot(); // 低频、最后写入胜出的共享状态
+  room.sync.push/get/clear();           // 本地快照缓冲与插值，不自动联网
+
+匹配（房间发现，读 room 层元数据）：
+  // join 会原子认领无 owner 的隐藏房间；需要进大厅时才 announce
+  await room.announce({ open:true, listed:true, max:6, mode:'经典' /* 任意自定义字段 */ });
+  const rooms = await vibe.rooms.list();        // [{roomId, players, open, max, ...}]
+  const meta  = await vibe.rooms.get(roomId);   // 单个房间元数据
+  const id    = await vibe.rooms.quickJoin({ filter: r => r.players < r.max }); // 没有返回 null
+  await room.close();                            // 房主关闭并下架
+
+五、常见功能怎么搭（用上面的积木）
+--------------------------------
+
+房间锁/密码房：
+  房主：await room.announce({ listed:true, pass:'1234' });
+  加入者：const m = await vibe.rooms.get(roomId);
+          if (m.pass !== 用户输入) 拒绝; else await vibe.room.join(roomId);
+
+私密房：announce({ listed:false })，只把 roomId 发给朋友。
+
+段位匹配：quickJoin({ filter: r => Math.abs(r.mmr - 我的分) < 200 });
+
+全服排行榜：用 collections 的 max/min 记录及 query 排序展示玩家自报成绩（见本文通用数据集合契约）。
+  global 仍只允许作者写，没有自动汇总或权威结算服务。
+
+踢人：host 拓扑里房主断开该玩家连接并广播。
+
+Host 认领：第一个完成服务端原子 claim 的玩家成为稳定 owner/host；房间元数据过期后才可接管。
+消息格式：直连与 relay 都走统一二进制 wire 包，以支持跨路径去重。
+游戏开发者无需关心消息格式差异，send()/onMessage 接口统一。
+
+六、VibeNet 中继网格（SDK 已内置，联机可靠性基础设施）
+-----------------------------------------
+
+重要：以下全部由 VibeHub SDK 在浏览器端自动运行，游戏开发者不需要写一行中继代码。
+游戏只需要正常使用 room.join / room.send / room.onMessage / room.onPeer，
+中继层的自适应路由、评分、切换全部在 SDK 内部透明完成。
+
+── SDK 已内置（无需游戏代码）──
+
+路由策略：
+  1. P2P 直连（STUN 打洞）—— 最佳延迟，始终优先使用
+  2. VibeNet 全局浏览器中继 —— 某条直连失败时切换到主 relay
+  3. 平台 TURN 服务器中继 —— ICE 自动选择，给严格 NAT/防火墙提供服务器兜底
+  4. ICE 短暂断开（5s 内）自动重连，不停机
+
+自适应路由：
+  - SDK 在浏览器本地独立维护每个 relay 节点的评分（0-1 分），
+    基于延迟（EMA 平滑）、丢包率（EMA 平滑）、连续失败次数综合评估。
+  - 稳态只有一个主路径发送业务；最多一个暖备只探测和保活。
+  - 切换采用 make-before-break，最多两条路径在约 3 秒窗口内发送同一个不可变 wire。
+  - 服务端只做 relay 候选发现和信令，不转发游戏 payload。
+  - 主站与官方 SDK 页面匿名注册全局 relay；服务端签发绑定 peerId 的滚动能力凭证。
+  - 登录状态与贡献无关；节点发现按剩余容量、总上行、总缓冲和软网络多样性随机轮换。
+  - Wire v2 最多转发两跳，使用 pathEpoch + streamId + uint32 sequence。
+  - 接收端只在 AES-GCM 验证成功后提交有界去重窗口。
+
+Relay 节点生命周期（SDK 内部自动管理）：
+  - 新 relay 加入 → 初始分 0.5
+  - 连续 3 次探测失败或分数 <0.10 → 淘汰入冷却池（120s）
+  - 冷却到期 → 复活，分数重置为 0.35
+  - 后台每 10s 探测（requestIdleCallback 分片，不阻塞游戏循环）
+
+重连机制（SDK 内部自动处理）：
+  - ICE 断开 → 立即触发重连
+  - 指数退避：1s → 2s → 4s → ... → 60s max
+  - 120s 宽限期，超时永久放弃该 peer
+  - 直连失败时自动切主 relay，主 relay 失败时暖备无需重新协商即可提升
+  - 直连恢复经过短暂迟滞和双发窗口后切回
+  - 手动重连：room.reconnect(peerId)
+
+Relay 安全模型：
+  - 匿名 relay 不需要用户身份，但信令必须使用注册时签发、绑定 peerId 的短期能力凭证。
+  - 每条连接必须持有绑定 relay + work + room + player 的短期 grant。
+  - 全局节点只能在获授权的作品 + 房间连接内转发 SDK wire，不能成为 HTTP/TCP/VPN 任意代理。
+  - 业务 payload 使用房间级 AES-GCM 加密并校验完整性；公共 relay 只能转发密文，
+    修改来源、目标、序号或 payload 会被接收端拒绝。房内参与者共享同一房间密钥。
+  - 公共 relay 仍能看到 IP/ICE 候选、流量大小和时序；“匿名节点”不等于网络匿名。
+  - SDK 使用当前游戏授权领取短期 TURN 凭证；共享密钥不会下发，临时凭证只驻留页面内存。
+  - SDK 在游戏授权到期前静默续期；跨源续期同时绑定主站会话、旧授权和当前作品。
+  - TURN 凭证到期前会刷新，并对现有直连与 VibeNet 连接执行 ICE Restart；自动/手动重连
+    也会先刷新。房间 capability 会独立续期，正常长时联机不需要重新 Join。
+  - 主站会话已经失效且游戏授权无法续期时，SDK 才停止信令并要求玩家重新登录、重新加入房间。
+  - SDK 不暴露 HTTP/TCP/VPN 代理；TURN 凭证有短期有效期、配额和限速，服务端拒绝私网、
+    回环与多播 peer。凭证仍能创建公网 UDP permission，平台会保留账号审计和监控。
+  - 当前 TURN 支持 UDP/TCP 3478；完全封锁该端口的网络仍可能失败，后续可扩展 TURN/TLS 443。
+
+── 游戏可用的 API（可选使用）──
+
+监听连接状态变化：
+  room.onPeer(({type, id, reason, detail}) => {
+    // 'join'          — 新玩家 DataChannel 已打开
+    // 'leave'         — 玩家 DataChannel 已关闭
+    // 'connecting'    — 正在建立连接
+    // 'reconnecting'  — 断线后正在重连
+    // 'relay'         — relay 连接状态变化 {id, active: bool}
+    // 'error'         — 诊断事件 {type, reason, detail}
+  });
+
+查看当前连接列表：
+  const players = room.peers();
+  // [{id, open, latency, jitter, relay, realtime, role?, score?, reconnecting}]
+
+查看自动路径状态：
+  const network = room.networkStats();
+  // {state,pathEpoch,primaryRelayId,warmRelayId,switching,lastSwitchReason,
+  //  duplicateSuppressed,targets,quality,realtime,coverage,relays,remoteRelayStates}
+  // state: direct | mixed | recovering | relay
+  // quality.peers 含端到端 RTT/jitter、ICE 候选类型和两条 DataChannel 的缓冲；
+  // realtime 含开启数量、待发送合并项、sent/deferred/dropped/fallback。
+
+  const rtc = await room.diagnostics();
+  // {capturedAt,network,peers,serverRelay,connections,history}
+  // connections/history 含 ICE 状态、selected candidate pair 与 host/srflx/prflx/relay 类型，
+  // 不含候选 IP 地址。
+  // serverRelay 只含可用性、传输和过期时间，不会暴露临时 username/credential。
+
+手动重连某个玩家：
+  room.reconnect(peerId);
+
+── 消息格式（SDK 内部自动处理，游戏无需关心）──
+直连与 Relay 路径都走统一 Wire v2，在有界窗口内抑制已认证多路径副本。
+SDK 按远端目标独立选路；能直连的玩家继续直连，其余目标经双方共同 Relay。房内端点交换
+当前 Relay ID 并确定性收敛；已连接、协商中和等待中的 Relay 合计最多 2 条。
+游戏按语义使用 room.send(obj)（可靠事件）或 room.sendRealtime(obj)（可丢状态），
+统一由 room.onMessage(msg, fromId) 接收，封包与自动选路由 SDK 透明处理。两种发送都支持
+ArrayBuffer；3.5 客户端之间的实时发送使用无序、maxRetransmits=0 的独立 DataChannel，
+拥塞时按连接 + 流 + 目标只保留最新一条。远端是旧 SDK 时自动回退到可靠通道。
+- 单条消息编码后最多 65535 bytes。
+- 单个游戏 token 2 小时有效且只驻留当前页面内存；主站登录会话仍有效时，SDK 会在到期前静默续期。
+- 页面长时间休眠后，SDK 会在下一次请求前尝试恢复游戏授权；续期不会弹登录窗。
+- 只有主站会话也已失效、账号/作品不匹配或恢复窗口已过时，SDK 才清除登录态、触发
+  onAuthChange(null) 并抛出 AUTH_EXPIRED。游戏此时回到登录 UI，由玩家点击 login()。
+
+Room 数据 TTL 与清理：
+- room scope 写入默认 24h TTL，超过后自动失效（读取返回 null，all() 自动过滤）
+- 写入时可传 { ttl: 秒数 } 覆盖，传 0 表示永不过期
+- player/global scope 无默认 TTL（除非显式传 body.ttl）
+
+批量读取：
+- vibe.save.get(["k1","k2"]) / room.data.get(["a","b"]) 传入字符串数组批量取
+- 返回 {k1: val1, k2: val2} 键值映射；缺失的 key 不在结果中
+- 比多次 get() 调用更高效（一次 HTTP 往返）
+
+客户端缓存：
+- SDK 内置按作品/用户/房间隔离的 LRU 缓存（256 条），get() 命中不产生网络请求
+- set()/remove() 只在服务端成功后更新缓存，失败不会留下假数据
+- logout() 只清空当前作品、当前用户的 player 缓存，global/其他用户缓存保持隔离
+
+二进制消息支持：
+  room.send(arrayBuffer);          // 直接发 ArrayBuffer
+  room.send(new Uint8Array(...));  // TypedArray 也支持
+  room.sendRealtime(arrayBuffer);  // 可丢的实时二进制状态
+  onMessage 收到的 payload 保持原始类型（ArrayBuffer 不 parse JSON）
+
+七、自检清单（交付前逐项确认）
+----------------------------
+- [ ] 引入并只用了 VibeHub SDK，没有自建后端/DB/WebSocket
+- [ ] SDK 用绝对地址 https://gamesvibe.app/sdk/v3/vibehub.js 引入（非相对路径）
+- [ ] 没有任何 setInterval(fetch) 轮询同步
+- [ ] 实时状态全部走 P2P，没有写库
+- [ ] 输入/快照用 sendRealtime；伤害/道具/结算等不可丢事件用 send
+- [ ] 已声明同步模型并说明理由
+- [ ] 提供登录、退出和当前账号状态，并用 onAuthChange 同步 UI
+- [ ] 存档/排行/元数据写入正确的作用域
+- [ ] 渲染用 Canvas + rAF，游戏循环与 UI 状态分离
+- [ ] 监听 onPeer 事件处理玩家进出/重连/error
+- [ ] 如有大的游戏状态，用 Binary 传提升性能
+- [ ] 如读取多个 key（初始化），用批量 get(["k1","k2"]) 减少请求
+- [ ] 对重复读取的热数据（皮肤/设置），依赖 SDK 内置缓存，不做冗余 get
+- [ ] room scope 数据依赖 SDK 自动过期，不手动清理

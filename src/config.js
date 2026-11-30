@@ -1,0 +1,118 @@
+// 全局配置：格子尺寸、波次、塔与敌人属性
+export const CELL = 2.4;
+export const GRID_RADIUS = 4;      // 可建造格范围 -4..4
+export const SPAWN_DIST = 11.2;    // 传送门到核心的距离
+export const WORLD_SIZE = 26;      // 地面尺寸
+export const TOTAL_WAVES = 10;     // 默认总波数
+export const START_GOLD = 150;
+export const CORE_HP = 100;
+
+export const TOWER_ORDER = ['laser', 'frost', 'pulse', 'arc', 'amp'];
+
+export const TOWER_TYPES = {
+  laser: {
+    name: '激光塔',
+    key: '1',
+    cost: 30,
+    range: 6.4,
+    dps: 17,
+    color: 0x35e0ff,
+    desc: '单体持续高伤',
+  },
+  frost: {
+    name: '冰霜塔',
+    key: '2',
+    cost: 40,
+    range: 5.4,
+    damage: 6,
+    interval: 1.3,
+    slowFactor: 0.45,
+    slowTime: 1.6,
+    color: 0x7fb8ff,
+    desc: '范围减速 + 小额伤害',
+  },
+  pulse: {
+    name: '脉冲塔',
+    key: '3',
+    cost: 55,
+    range: 5.6,
+    damage: 18,
+    interval: 1.6,
+    color: 0xff58c8,
+    desc: '范围爆发伤害',
+  },
+  arc: {
+    name: '电弧塔',
+    key: '4',
+    cost: 65,
+    range: 5.8,
+    damage: 11,
+    interval: 0.85,
+    chains: 3,
+    chainRange: 3.2,
+    falloff: 0.72,
+    color: 0x9d7bff,
+    desc: '链式闪电，最多 3 个目标',
+  },
+  amp: {
+    name: '增幅塔',
+    key: '5',
+    cost: 70,
+    range: 4.4,
+    buff: 0.25,
+    color: 0xffd76a,
+    desc: '光环内防御塔伤害 +25%',
+  },
+};
+
+export const ENEMY_TYPES = {
+  scout: {
+    name: '侦察体',
+    hp: 26,
+    speed: 2.0,
+    reward: 6,
+    damage: 2,
+    radius: 0.5,
+    color: 0xffa14a,
+  },
+  brute: {
+    name: '重装体',
+    hp: 80,
+    speed: 1.15,
+    reward: 14,
+    damage: 5,
+    radius: 0.72,
+    color: 0xff4f8b,
+  },
+  boss: {
+    name: '毁灭者',
+    hp: 420,
+    speed: 0.75,
+    reward: 80,
+    damage: 15,
+    radius: 1.15,
+    color: 0xff2d2d,
+  },
+};
+
+export const DIFFICULTIES = {
+  easy: { id: 'easy', name: '简单', hp: 0.8, speed: 0.9, gold: 200, desc: '敌人更弱，金币更多' },
+  normal: { id: 'normal', name: '普通', hp: 1, speed: 1, gold: 150, desc: '标准体验' },
+  hard: { id: 'hard', name: '困难', hp: 1.3, speed: 1.12, gold: 120, desc: '敌人更强，金币更少' },
+};
+
+// 波次配方：数量随波数增长，每 5 波和最后一波追加 Boss
+export function buildWave(n, totalWaves = TOTAL_WAVES) {
+  const scoutCount = 4 + Math.round(n * 1.8);
+  const bruteCount = n >= 3 ? Math.floor((n - 2) * 1.1) : 0;
+  const bossCount = n % 5 === 0 || n === totalWaves ? 1 : 0;
+
+  const queue = [];
+  const maxSide = Math.max(scoutCount, bruteCount);
+  for (let i = 0; i < maxSide; i++) {
+    if (i < scoutCount) queue.push('scout');
+    if (i < bruteCount) queue.push('brute');
+  }
+  for (let i = 0; i < bossCount; i++) queue.push('boss');
+  return queue;
+}

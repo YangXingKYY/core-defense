@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>核心守卫 · Core Defense</title>
+    <!-- VibeHub SDK：必须使用绝对地址 -->
+    <script src="https://gamesvibe.app/sdk/v3/vibehub.js"></script>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+
+    <div id="hud">
+      <div class="topbar">
+        <div class="stat">
+          <span>核心</span>
+          <div class="hpbar"><div id="hpFill"></div></div>
+          <b id="hpText">100</b>
+        </div>
+        <div class="stat">金币 <b id="gold">150</b></div>
+        <div class="stat">波次 <b id="wave">0 / 10</b></div>
+        <div class="stat">击杀 <b id="kills">0</b></div>
+        <div class="stat">最佳 <b id="bestText">—</b></div>
+        <button id="accountBtn" disabled>连接 VibeHub…</button>
+        <button id="settingsBtn">设置</button>
+      </div>
+
+      <div class="bottom">
+        <div id="towerbar"></div>
+        <button id="startWave">开始第 1 波</button>
+      </div>
+    </div>
+
+    <div id="banner"></div>
+    <div id="hint">
+      1–5 选塔 · 点击空地建造 · 点击防御塔升级/出售 · ESC 取消 · 空格开始下一波
+    </div>
+
+    <div id="towerPanel" class="hidden">
+      <div class="tp-head">
+        <span id="tpName">激光塔</span>
+        <span id="tpLevel">Lv.1</span>
+        <button id="tpClose">×</button>
+      </div>
+      <div id="tpStats"></div>
+      <div class="tp-actions">
+        <button id="tpUpgrade">升级</button>
+        <button id="tpSell">出售</button>
+      </div>
+    </div>
+
+    <div id="overlay" class="hidden">
+      <h1 id="ovTitle">胜利</h1>
+      <p id="ovSub"></p>
+      <button id="restart">重新开始</button>
+    </div>
+
+    <div id="menu" class="hidden">
+      <div class="menu-card">
+        <div class="menu-kicker">THREE.JS · GLSL</div>
+        <h1>核心守卫</h1>
+        <p class="menu-sub">选择地图与规则，守住能量核心</p>
+
+        <div class="menu-section">
+          <label>地图</label>
+          <div id="mapList" class="map-grid"></div>
+        </div>
+
+        <div class="menu-section">
+          <label>总波数</label>
+          <div id="waveList" class="opt-row"></div>
+        </div>
+
+        <div class="menu-section">
+          <label>难度</label>
+          <div id="diffList" class="opt-row"></div>
+        </div>
+
+        <button id="menuStart">开始游戏</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
