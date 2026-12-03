@@ -4,21 +4,7 @@
 
 ![游戏画面](docs/screenshot.png)
 
-## 运行
 
-```bash
-npm install
-npm run dev
-```
-
-浏览器打开终端输出的地址（默认 `http://localhost:5173`）。
-
-打包：
-
-```bash
-npm run build
-npm run preview
-```
 
 ## VibeHub 接入
 
