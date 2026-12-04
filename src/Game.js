@@ -122,7 +122,7 @@ export class Game {
       return;
     }
 
-    const index = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].indexOf(e.code);
+    const index = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'].indexOf(e.code);
     if (index >= 0 && TOWER_ORDER[index]) {
       this.selectType(TOWER_ORDER[index]);
     } else if (e.code === 'Escape') {
@@ -440,6 +440,8 @@ export class Game {
       hpMul: this.diff.hp,
       speedMul: this.diff.speed * (this.map.speed ?? 1),
     });
+    // 毒素持续伤害造成的击杀也要结算金币与连击
+    enemy.killCredit = (e) => this.onKill(e);
     this.enemies.push(enemy);
 
     if (type === 'boss') {
@@ -569,6 +571,23 @@ export class Game {
         0.45
       );
       this.world.addPulse(enemy.mesh.position.x, enemy.mesh.position.z, 0.6, 0.45);
+
+      // 中毒死亡：把毒素扩散给附近敌人
+      if (enemy.poisonSpread > 0 && enemy.poisonDps > 0) {
+        const spreadDps = enemy.poisonDps * 0.7;
+        const spreadTime = TOWER_TYPES.toxin.poisonTime;
+        const spreadMax = TOWER_TYPES.toxin.maxPoison;
+        let spreadCount = 0;
+        for (const other of this.enemies) {
+          if (other === enemy || !other.alive) continue;
+          if (other.mesh.position.distanceTo(enemy.mesh.position) <= enemy.poisonSpread) {
+            other.applyPoison(this.elapsed || 0, spreadDps, spreadTime, spreadMax);
+            spreadCount += 1;
+          }
+        }
+        this.effects.ring(enemy.mesh.position, TOWER_TYPES.toxin.color, enemy.poisonSpread, 0.45);
+        if (spreadCount > 0) sound.play('toxin');
+      }
 
       enemy.dispose();
       this.enemies.splice(i, 1);

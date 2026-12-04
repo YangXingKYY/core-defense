@@ -7,7 +7,7 @@ export const TOTAL_WAVES = 10;     // 默认总波数
 export const START_GOLD = 150;
 export const CORE_HP = 100;
 
-export const TOWER_ORDER = ['laser', 'frost', 'pulse', 'arc', 'amp'];
+export const TOWER_ORDER = ['laser', 'frost', 'pulse', 'arc', 'amp', 'toxin'];
 
 export const TOWER_TYPES = {
   laser: {
@@ -62,6 +62,20 @@ export const TOWER_TYPES = {
     buff: 0.25,
     color: 0xffd76a,
     desc: '光环内防御塔伤害 +25%',
+  },
+  toxin: {
+    name: '毒雾塔',
+    key: '6',
+    cost: 50,
+    range: 5.0,
+    damage: 3,
+    interval: 1.0,
+    poisonDps: 5,
+    poisonTime: 3.5,
+    maxPoison: 3,
+    spreadRadius: 2.6,
+    color: 0x7bff5a,
+    desc: '中毒持续掉血，可叠加，死亡扩散',
   },
 };
 

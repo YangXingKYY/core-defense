@@ -108,6 +108,19 @@ export class Tower {
       head.add(halo);
       return head;
     }
+    if (type === 'toxin') {
+      const head = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(0.32, 0),
+        this.accentMat
+      );
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.44, 0.035, 5, 24),
+        this.accentMat
+      );
+      halo.rotation.x = Math.PI / 2.2;
+      head.add(halo);
+      return head;
+    }
     if (type === 'amp') {
       const head = new THREE.Mesh(
         new THREE.TorusKnotGeometry(0.2, 0.06, 48, 6),
@@ -228,7 +241,17 @@ export class Tower {
     if (hits.length === 0) return;
     onFire(this.type);
 
-    if (this.type === 'frost') {
+    if (this.type === 'toxin') {
+      for (const e of hits) {
+        e.applyPoison(
+          time, this.def.poisonDps * this.damageScale * this.buff,
+          this.def.poisonTime, this.def.maxPoison, this.def.spreadRadius
+        );
+        e.damage(this.def.damage * this.damageScale * this.buff);
+        if (!e.alive) onKill(e);
+      }
+      effects.ring(this.group.position, this.def.color, this.range, 0.7);
+    } else if (this.type === 'frost') {
       for (const e of hits) {
         e.applySlow(time, this.def.slowFactor, this.def.slowTime);
         e.damage(this.def.damage * this.damageScale * this.buff);
@@ -320,6 +343,9 @@ export class Tower {
       lines.push(`伤害  ${dmg(this.def.damage)} / ${this.def.interval}s`);
     } else if (this.type === 'arc') {
       lines.push(`伤害  ${dmg(this.def.damage)} × ${this.def.chains} 链`);
+    } else if (this.type === 'toxin') {
+      lines.push(`毒伤  ${dmg(this.def.poisonDps)}/s ×${this.def.maxPoison} 层`);
+      lines.push(`持续  ${this.def.poisonTime}s · 死亡扩散`);
     } else if (this.type === 'amp') {
       lines.push(`光环  +${Math.round(this.buffAmount() * 100)}% 伤害`);
       lines.push('自身不攻击');

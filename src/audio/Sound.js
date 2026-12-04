@@ -216,6 +216,10 @@ export class Sound {
         } else if (type === 'arc') {
           this.noise({ dur: 0.1, gain: 0.14, filter: 'highpass', freq: 2400 });
           this.tone({ freq: 1400, end: 520, type: 'square', dur: 0.07, gain: 0.06 });
+        } else if (type === 'toxin') {
+          // 毒雾：低频嘶气 + 黏腻下滑音
+          this.noise({ dur: 0.18, gain: 0.09, filter: 'bandpass', freq: 700, q: 0.8 });
+          this.tone({ freq: 340, end: 150, type: 'sine', dur: 0.16, gain: 0.08 });
         } else {
           // pulse：低频冲击
           this.tone({ freq: 180, end: 65, type: 'sine', dur: 0.16, gain: 0.18 });
