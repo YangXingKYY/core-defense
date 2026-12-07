@@ -4,6 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { createCinematicPass } from './shaders/cinematic.js';
 import GUI from 'lil-gui';
 import { World } from './world/World.js';
 import { Game } from './Game.js';
@@ -47,7 +48,7 @@ function startGame(settings) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.12;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const scene = new THREE.Scene();
@@ -68,11 +69,13 @@ function startGame(settings) {
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(
     new THREE.Vector2(window.innerWidth, window.innerHeight),
-    0.5,
-    0.55,
-    0.78
+    0.68,
+    0.6,
+    0.74
   );
   composer.addPass(bloom);
+  const cinematic = createCinematicPass();
+  composer.addPass(cinematic);
   composer.addPass(new OutputPass());
 
   const game = new Game({ scene, camera, renderer, world, settings, map });
@@ -140,6 +143,10 @@ function startGame(settings) {
   bloomFolder.add(bloom, 'strength', 0, 2, 0.01).name('强度');
   bloomFolder.add(bloom, 'radius', 0, 1, 0.01).name('半径');
   bloomFolder.add(bloom, 'threshold', 0, 1, 0.01).name('阈值');
+  const gradeFolder = gui.addFolder('电影调色');
+  gradeFolder.add(cinematic.uniforms.uVignette, 'value', 0, 1.2, 0.01).name('暗角');
+  gradeFolder.add(cinematic.uniforms.uAberration, 'value', 0, 0.006, 0.0002).name('色差');
+  gradeFolder.add(cinematic.uniforms.uGrain, 'value', 0, 0.12, 0.005).name('颗粒');
   gui.close();
 
   // ---- 自适应 ----
@@ -163,6 +170,7 @@ function startGame(settings) {
 
     game.update(dt, time);
     world.update(dt, time);
+    cinematic.uniforms.uTime.value = time;
     composer.render();
   }
 

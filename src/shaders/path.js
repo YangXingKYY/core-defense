@@ -24,14 +24,24 @@ void main() {
   float edge = smoothstep(0.0, 0.10, vUv.x) * smoothstep(1.0, 0.90, vUv.x);
   float center = 1.0 - abs(vUv.x - 0.5) * 2.0;
 
-  // 缓慢流动的能量波纹，但保持整条路径连续可见
+  // 慢速主能量波
   float flow = 0.72 + 0.28 * sin(vUv.y * 1.2 - uTime * 2.0);
+  // 快速细流：沿路径奔跑的光点
+  float spark = pow(0.5 + 0.5 * sin(vUv.y * 4.6 - uTime * 5.5), 10.0);
   float core = smoothstep(0.18, 0.0, abs(vUv.x - 0.5));
+  // 两侧导轨
+  float rail = smoothstep(0.42, 0.49, abs(vUv.x - 0.5)) *
+               (1.0 - smoothstep(0.49, 0.5, abs(vUv.x - 0.5)));
 
-  float alpha = edge * (0.20 + 0.10 * flow) * (0.6 + 0.4 * center);
-  alpha += core * edge * 0.18 * flow;
+  float alpha = edge * (0.18 + 0.10 * flow) * (0.6 + 0.4 * center);
+  alpha += core * edge * 0.20 * flow;
+  alpha += spark * core * edge * 0.32;
+  alpha += rail * edge * 0.14;
 
-  gl_FragColor = vec4(uColor * (1.0 + flow * 0.6) * alpha, alpha);
+  vec3 tint = uColor * (1.0 + flow * 0.55);
+  tint += vec3(0.34, 0.24, 0.09) * spark * 0.55;
+
+  gl_FragColor = vec4(tint * alpha, alpha);
 }
 `;
 

@@ -23,16 +23,18 @@ export class Tower {
     scene.add(this.group);
 
     this.baseMat = new THREE.MeshStandardMaterial({
-      color: 0x18304a,
-      metalness: 0.75,
-      roughness: 0.32,
+      color: 0x1a1b38,
+      emissive: 0x120e26,
+      emissiveIntensity: 0.6,
+      metalness: 0.8,
+      roughness: 0.28,
     });
     this.accentMat = new THREE.MeshStandardMaterial({
       color: this.def.color,
       emissive: this.def.color,
-      emissiveIntensity: 2.2,
+      emissiveIntensity: 2.6,
       metalness: 0.35,
-      roughness: 0.25,
+      roughness: 0.22,
     });
 
     const base = new THREE.Mesh(
@@ -41,6 +43,21 @@ export class Tower {
     );
     base.position.y = 0.19;
     this.group.add(base);
+
+    // 统一的金色底座刻线，呼应“星轨仪”视觉语言
+    const plinth = new THREE.Mesh(
+      new THREE.TorusGeometry(0.79, 0.018, 6, 40),
+      new THREE.MeshBasicMaterial({
+        color: 0xffc887,
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    plinth.rotation.x = Math.PI / 2;
+    plinth.position.y = 0.37;
+    this.group.add(plinth);
 
     const column = new THREE.Mesh(
       new THREE.CylinderGeometry(0.28, 0.36, 0.6, 8),
@@ -171,7 +188,7 @@ export class Tower {
     this.level += 1;
     this.invested += cost;
     this.head.scale.setScalar(1 + (this.level - 1) * 0.16);
-    this.accentMat.emissiveIntensity = 2.2 + (this.level - 1) * 0.9;
+    this.accentMat.emissiveIntensity = 2.6 + (this.level - 1) * 0.9;
 
     const old = this.rangeRing.geometry;
     this.rangeRing.geometry = new THREE.RingGeometry(this.range - 0.05, this.range, 72);

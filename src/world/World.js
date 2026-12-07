@@ -5,7 +5,7 @@ import { createShieldMaterial } from '../shaders/shield.js';
 import { createPathMaterial } from '../shaders/path.js';
 import { CELL, WORLD_SIZE } from '../config.js';
 
-const PORTAL_PALETTE = [0x4ee6ff, 0xb46bff, 0xff5ac8, 0x6bff9e, 0xffa14a];
+const PORTAL_PALETTE = [0x4ee6ff, 0xc08cff, 0xff6fc0, 0x8dffb0, 0xffb45a];
 
 export class World {
   constructor(scene, map) {
@@ -28,14 +28,17 @@ export class World {
     nebula.renderOrder = -10;
     scene.add(nebula);
 
-    // ---- 灯光 ----
-    scene.add(new THREE.AmbientLight(0x8fb4ff, 1.1));
-    const key = new THREE.DirectionalLight(0xffffff, 2.0);
+    // ---- 灯光：暖金主光 + 冰青轮廓 + 紫色环境 ----
+    scene.add(new THREE.AmbientLight(0x9a8cff, 0.95));
+    const key = new THREE.DirectionalLight(0xffd7a8, 2.15);
     key.position.set(6, 12, 5);
     scene.add(key);
-    const rim = new THREE.DirectionalLight(0x4ee6ff, 1.2);
+    const rim = new THREE.DirectionalLight(0x4ee6ff, 1.35);
     rim.position.set(-8, 6, -6);
     scene.add(rim);
+    const fill = new THREE.DirectionalLight(0xb46bff, 0.55);
+    fill.position.set(-3, 4, 9);
+    scene.add(fill);
 
     // ---- 地面 ----
     this.groundMat = createGroundMaterial(CELL);
@@ -59,11 +62,11 @@ export class World {
     scene.add(this.core);
 
     this.crystalMat = new THREE.MeshStandardMaterial({
-      color: 0x1b8f7e,
-      emissive: 0x1fbfa8,
-      emissiveIntensity: 0.55,
-      metalness: 0.6,
-      roughness: 0.2,
+      color: 0x1c8288,
+      emissive: 0x36d9c4,
+      emissiveIntensity: 0.72,
+      metalness: 0.72,
+      roughness: 0.16,
       flatShading: true,
     });
     this.crystal = new THREE.Mesh(
@@ -76,9 +79,9 @@ export class World {
     this.innerGlow = new THREE.Mesh(
       new THREE.SphereGeometry(0.55, 20, 16),
       new THREE.MeshBasicMaterial({
-        color: 0x2fe0c8,
-        transparent: true,
-        opacity: 0.16,
+      color: 0x6affe2,
+      transparent: true,
+      opacity: 0.2,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
@@ -99,6 +102,21 @@ export class World {
     this.orbitRing.position.y = 1.1;
     this.orbitRing.rotation.x = Math.PI / 2.6;
     this.core.add(this.orbitRing);
+
+    // 外层金色反向环：与青环形成“星轨仪”轮廓
+    this.outerRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.92, 0.014, 6, 80),
+      new THREE.MeshBasicMaterial({
+        color: 0xffc887,
+        transparent: true,
+        opacity: 0.62,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    this.outerRing.position.y = 1.1;
+    this.outerRing.rotation.x = -Math.PI / 2.8;
+    this.core.add(this.outerRing);
 
     this.shieldMat = createShieldMaterial();
     this.shield = new THREE.Mesh(
@@ -127,6 +145,19 @@ export class World {
           depthWrite: false,
         })
       );
+      // 内层金色细环随外环转动，让传送门更有层次
+      const inner = new THREE.Mesh(
+        new THREE.TorusGeometry(0.94, 0.022, 6, 40),
+        new THREE.MeshBasicMaterial({
+          color: 0xffd7a0,
+          transparent: true,
+          opacity: 0.6,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      ring.add(inner);
+
       ring.position.set(from.x, 1.5, from.z);
       ring.rotation.y = rotY;
       scene.add(ring);
@@ -226,6 +257,7 @@ export class World {
     this.crystal.rotation.x += dt * 0.22;
     this.innerGlow.scale.setScalar(1 + Math.sin(time * 3.0) * 0.08);
     this.orbitRing.rotation.z += dt * 0.6;
+    this.outerRing.rotation.z -= dt * 0.4;
 
     for (let i = 0; i < this.portals.length; i += 2) {
       this.portals[i].rotation.z += dt * 0.5;

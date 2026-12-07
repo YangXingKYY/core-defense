@@ -54,29 +54,35 @@ void main() {
   vec3 V = normalize(cameraPosition - vW);
 
   // 菲涅尔：视线越掠射，边缘越亮
-  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.2);
+  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.1);
 
-  // 六边形能量网格
+  // 六边形能量网格，边缘更锐利
   vec2 hp = vLocal.xz * 3.2;
   hp.y += uTime * 0.35;
   float hd = hexDist(hexCoord(hp));
-  float edges = smoothstep(0.50, 0.44, hd);
+  float edges = smoothstep(0.50, 0.43, hd);
+  float hexGlow = pow(edges, 2.5);
 
-  // 血量越低，护盾从青色转向红色并闪烁
-  vec3 healthy = vec3(0.20, 0.95, 0.88);
-  vec3 danger  = vec3(1.00, 0.20, 0.16);
+  // 纬度能量带：沿球面缓慢上行
+  float latitude = sin(vLocal.y * 5.2 - uTime * 1.3);
+  float band = pow(0.5 + 0.5 * latitude, 14.0) * 0.55;
+
+  // 血量越低，护盾从青绿转向赤红并闪烁
+  vec3 healthy = vec3(0.24, 0.96, 0.86);
+  vec3 danger  = vec3(1.00, 0.26, 0.14);
   vec3 color = mix(danger, healthy, uHealth);
-  float flicker = 0.85 + 0.15 * sin(uTime * 22.0);
+  float flicker = 0.86 + 0.14 * sin(uTime * 22.0);
 
-  float alpha = (fresnel * 0.42 + edges * 0.14 + 0.012) * flicker;
+  float alpha = (fresnel * 0.46 + hexGlow * 0.18 + band * 0.12 + 0.012) * flicker;
   alpha *= 0.35 + 0.65 * uHealth;
-  alpha += uHit * 0.35;
+  alpha += uHit * 0.38;
   alpha *= uIntensity;
 
-  vec3 outColor = mix(color, vec3(1.0), uHit * 0.6);
-  outColor += vec3(0.15, 0.75, 1.0) * fresnel * fresnel * 0.3;
+  vec3 outColor = mix(color, vec3(1.0), uHit * 0.65);
+  outColor += vec3(0.18, 0.78, 1.0) * fresnel * fresnel * 0.34;
+  outColor += vec3(0.42, 0.30, 0.10) * band * 0.5;
 
-  gl_FragColor = vec4(outColor * alpha * 0.8, alpha);
+  gl_FragColor = vec4(outColor * alpha * 0.85, alpha);
 }
 `;
 
