@@ -42,10 +42,13 @@ function startGame(settings) {
   const canvas = document.getElementById('game');
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    // 有后处理时画布自身的 MSAA 基本用不上，关掉可省一份多重采样缓冲。
+    antialias: false,
     powerPreference: 'high-performance',
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const MAX_DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+  let currentDpr = MAX_DPR;
+  renderer.setPixelRatio(currentDpr);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
@@ -73,6 +76,11 @@ function startGame(settings) {
     0.6,
     0.74
   );
+  // 泛光在 60% 分辨率的离屏缓冲上计算，视觉几乎无损但显著减少填充率。
+  const bloomSetSize = bloom.setSize.bind(bloom);
+  bloom.setSize = (w, h) => {
+    bloomSetSize(Math.max(1, Math.round(w * 0.6)), Math.max(1, Math.round(h * 0.6)));
+  };
   composer.addPass(bloom);
   const cinematic = createCinematicPass();
   composer.addPass(cinematic);
@@ -161,12 +169,32 @@ function startGame(settings) {
   const timer = new THREE.Timer();
   timer.connect(document);
 
+  // 自适应分辨率：连续两秒帧时间偏高就降档，恢复流畅后再升档。
+  const quality = { frames: 0, elapsed: 0 };
+  function applyDpr(value) {
+    const next = Math.max(0.75, Math.min(MAX_DPR, Math.round(value * 100) / 100));
+    if (Math.abs(next - currentDpr) < 0.01) return;
+    currentDpr = next;
+    renderer.setPixelRatio(next);
+    composer.setPixelRatio(next);
+  }
+
   function frame(timestamp) {
     requestAnimationFrame(frame);
 
     timer.update(timestamp);
     const dt = Math.min(timer.getDelta(), 0.05);
     const time = timer.getElapsed();
+
+    quality.frames += 1;
+    quality.elapsed += dt;
+    if (quality.elapsed >= 2) {
+      const avg = quality.elapsed / quality.frames;
+      if (avg > 0.024) applyDpr(currentDpr - 0.25);
+      else if (avg < 0.014) applyDpr(currentDpr + 0.25);
+      quality.frames = 0;
+      quality.elapsed = 0;
+    }
 
     game.update(dt, time);
     world.update(dt, time);

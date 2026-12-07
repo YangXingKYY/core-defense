@@ -9,6 +9,60 @@ const SPIN = {
   phantom: 2.4,
 };
 
+const BASE_Y = {
+  scout: 0.7,
+  brute: 0.8,
+  boss: 1.35,
+  phantom: 0.85,
+};
+
+// 敌人模型池：同类型敌人复用整套 Mesh / Geometry / Material，
+// 避免每波几十次 GPU 缓冲分配与销毁。
+const MODEL_POOLS = new Map();
+
+function acquireModel(type, color) {
+  let pool = MODEL_POOLS.get(type);
+  if (!pool) {
+    pool = [];
+    MODEL_POOLS.set(type, pool);
+  }
+
+  const model = pool.pop() || buildEnemyModel(type, color);
+  model.group.visible = true;
+  model.group.position.set(0, 0, 0);
+  model.group.rotation.set(0, 0, 0);
+  model.group.scale.set(1, 1, 1);
+
+  for (const s of model.spinners) {
+    s.node.rotation.set(0, 0, 0);
+  }
+  for (const mat of model.shaderMaterials) {
+    mat.uniforms.uTime.value = 0;
+    mat.uniforms.uHit.value = 0;
+  }
+  for (const mat of model.accents) {
+    mat.emissiveIntensity = mat.userData.baseEmissive;
+  }
+  if (model.poisonHalo) {
+    model.poisonHalo.visible = false;
+    model.poisonHalo.scale.setScalar(1);
+    model.poisonHalo.rotation.z = 0;
+    model.poisonHalo.material.opacity = 0.85;
+  }
+  return model;
+}
+
+function releaseModel(type, model) {
+  model.group.visible = false;
+  let pool = MODEL_POOLS.get(type);
+  if (!pool) {
+    pool = [];
+    MODEL_POOLS.set(type, pool);
+  }
+  // 限制池大小，避免极端情况下缓存过多不活跃模型
+  if (pool.length < 24) pool.push(model);
+}
+
 export class Enemy {
   constructor(scene, type, wave, path, modifiers = {}) {
     const def = ENEMY_TYPES[type];
@@ -17,6 +71,7 @@ export class Enemy {
     this.def = def;
     this.path = path;
     this.pathIndex = 1;
+    this.disposed = false;
 
     this.hpMul = 1 + (wave - 1) * 0.18;
     this.maxHp = def.hp * this.hpMul * (modifiers.hpMul ?? 1);
@@ -31,15 +86,30 @@ export class Enemy {
     this.coreDamage = def.damage;
     this.radius = def.radius;
 
-    const model = buildEnemyModel(type, def.color);
-    this.mesh = model.group;
-    this.shaderMaterials = model.shaderMaterials;
-    this.accents = model.accents;
-    this.spinners = model.spinners;
-
-    this.baseY =
-      type === 'boss' ? 1.35 : type === 'brute' ? 0.8 : type === 'phantom' ? 0.85 : 0.7;
+    this.baseY = BASE_Y[type] ?? 0.7;
     this.slowResist = def.slowResist ?? 0;
+    this.model = acquireModel(type, def.color);
+    this.mesh = this.model.group;
+    this.shaderMaterials = this.model.shaderMaterials;
+    this.accents = this.model.accents;
+    this.spinners = this.model.spinners;
+
+    if (!this.model.poisonHalo) {
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(this.radius * 1.5, 0.045, 6, 24),
+        new THREE.MeshBasicMaterial({
+          color: 0x7bff5a, transparent: true, opacity: 0.85,
+          blending: THREE.AdditiveBlending, depthWrite: false,
+        })
+      );
+      halo.rotation.x = Math.PI / 2;
+      halo.raycast = () => {};
+      this.model.poisonHalo = halo;
+      this.mesh.add(halo);
+    }
+    this.poisonHalo = this.model.poisonHalo;
+    this.poisonHalo.position.y = -this.baseY + 0.12;
+
     this.mesh.position.copy(path[0]);
     this.mesh.position.y = this.baseY;
     this.scene.add(this.mesh);
@@ -55,20 +125,6 @@ export class Enemy {
     this.hit = 0;
     this.phase = Math.random() * Math.PI * 2;
     this.killCredit = null;   // 毒素击杀的击杀归属回调
-
-    // 中毒视觉：绿色光环
-    this.poisonHalo = new THREE.Mesh(
-      new THREE.TorusGeometry(this.radius * 1.5, 0.045, 6, 24),
-      new THREE.MeshBasicMaterial({
-        color: 0x7bff5a, transparent: true, opacity: 0.85,
-        blending: THREE.AdditiveBlending, depthWrite: false,
-      })
-    );
-    this.poisonHalo.rotation.x = Math.PI / 2;
-    this.poisonHalo.position.y = -this.baseY + 0.12;
-    this.poisonHalo.visible = false;
-    this.poisonHalo.raycast = () => {};
-    this.mesh.add(this.poisonHalo);
   }
 
   /** 沿路径点前进；走完最后一点返回 'leak' */
@@ -102,7 +158,6 @@ export class Enemy {
 
     // 瘫痪优先级最高：期间完全静止
     if (time < this.stunUntil) {
-      const p = this.mesh.position;
       p.y = this.baseY + Math.sin(time * 9 + this.phase) * 0.05;
       for (const mat of this.shaderMaterials) {
         mat.uniforms.uTime.value = time;
@@ -180,16 +235,10 @@ export class Enemy {
   }
 
   dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
     this.scene.remove(this.mesh);
-    const geometries = new Set();
-    const materials = new Set();
-    this.mesh.traverse((obj) => {
-      if (!obj.isMesh) return;
-      if (obj.geometry) geometries.add(obj.geometry);
-      if (Array.isArray(obj.material)) obj.material.forEach((m) => materials.add(m));
-      else if (obj.material) materials.add(obj.material);
-    });
-    geometries.forEach((g) => g.dispose());
-    materials.forEach((m) => m.dispose());
+    releaseModel(this.type, this.model);
+    this.model = null;
   }
 }

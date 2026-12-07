@@ -3,6 +3,39 @@ import { createBeamMaterial } from '../shaders/beam.js';
 import { TOWER_TYPES, CELL } from '../config.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
+const TMP_FROM = new THREE.Vector3();
+const TMP_DIR = new THREE.Vector3();
+const TMP_NORM = new THREE.Vector3();
+
+// 防御塔的几何体与静态材质按类型共享，只有会随等级/选中态变化的材质按实例创建。
+const GEO_CACHE = new Map();
+function cachedGeo(key, make) {
+  let geo = GEO_CACHE.get(key);
+  if (!geo) {
+    geo = make();
+    GEO_CACHE.set(key, geo);
+  }
+  return geo;
+}
+function ringGeo(range) {
+  const key = `range:${range.toFixed(2)}`;
+  return cachedGeo(key, () => new THREE.RingGeometry(range - 0.05, range, 72));
+}
+
+const SHARED_BASE_MAT = new THREE.MeshStandardMaterial({
+  color: 0x1a1b38,
+  emissive: 0x120e26,
+  emissiveIntensity: 0.6,
+  metalness: 0.8,
+  roughness: 0.28,
+});
+const SHARED_PLINTH_MAT = new THREE.MeshBasicMaterial({
+  color: 0xffc887,
+  transparent: true,
+  opacity: 0.55,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+});
 
 export class Tower {
   constructor(scene, type, cellX, cellZ) {
@@ -22,13 +55,7 @@ export class Tower {
     this.group.position.set(cellX * CELL, 0, cellZ * CELL);
     scene.add(this.group);
 
-    this.baseMat = new THREE.MeshStandardMaterial({
-      color: 0x1a1b38,
-      emissive: 0x120e26,
-      emissiveIntensity: 0.6,
-      metalness: 0.8,
-      roughness: 0.28,
-    });
+    this.baseMat = SHARED_BASE_MAT;
     this.accentMat = new THREE.MeshStandardMaterial({
       color: this.def.color,
       emissive: this.def.color,
@@ -36,9 +63,12 @@ export class Tower {
       metalness: 0.35,
       roughness: 0.22,
     });
+    this._hits = [];
+    this._hitSet = new Set();
+    this._arcFrom = new THREE.Vector3();
 
     const base = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.72, 0.88, 0.38, 6),
+      cachedGeo('base', () => new THREE.CylinderGeometry(0.72, 0.88, 0.38, 6)),
       this.baseMat
     );
     base.position.y = 0.19;
@@ -46,21 +76,15 @@ export class Tower {
 
     // 统一的金色底座刻线，呼应“星轨仪”视觉语言
     const plinth = new THREE.Mesh(
-      new THREE.TorusGeometry(0.79, 0.018, 6, 40),
-      new THREE.MeshBasicMaterial({
-        color: 0xffc887,
-        transparent: true,
-        opacity: 0.55,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
+      cachedGeo('plinth', () => new THREE.TorusGeometry(0.79, 0.018, 6, 40)),
+      SHARED_PLINTH_MAT
     );
     plinth.rotation.x = Math.PI / 2;
     plinth.position.y = 0.37;
     this.group.add(plinth);
 
     const column = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.28, 0.36, 0.6, 8),
+      cachedGeo('column', () => new THREE.CylinderGeometry(0.28, 0.36, 0.6, 8)),
       this.baseMat
     );
     column.position.y = 0.66;
@@ -72,7 +96,7 @@ export class Tower {
 
     // 攻击范围提示环（不参与拾取，避免点到大圆环）
     this.rangeRing = new THREE.Mesh(
-      new THREE.RingGeometry(this.range - 0.05, this.range, 72),
+      ringGeo(this.range),
       new THREE.MeshBasicMaterial({
         color: this.def.color,
         transparent: true,
@@ -92,7 +116,7 @@ export class Tower {
     if (type === 'laser') {
       this.beamMat = createBeamMaterial(this.def.color);
       this.beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.065, 0.065, 1, 8, 1, true),
+        cachedGeo('laserBeam', () => new THREE.CylinderGeometry(0.065, 0.065, 1, 8, 1, true)),
         this.beamMat
       );
       this.beam.visible = false;
@@ -107,18 +131,24 @@ export class Tower {
 
   buildHead(type) {
     if (type === 'laser') {
-      return new THREE.Mesh(new THREE.OctahedronGeometry(0.34, 0), this.accentMat);
+      return new THREE.Mesh(
+        cachedGeo('head:laser', () => new THREE.OctahedronGeometry(0.34, 0)),
+        this.accentMat
+      );
     }
     if (type === 'frost') {
-      return new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.58, 6), this.accentMat);
+      return new THREE.Mesh(
+        cachedGeo('head:frost', () => new THREE.ConeGeometry(0.32, 0.58, 6)),
+        this.accentMat
+      );
     }
     if (type === 'arc') {
       const head = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.3, 1),
+        cachedGeo('head:arc', () => new THREE.OctahedronGeometry(0.3, 1)),
         this.accentMat
       );
       const halo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.46, 0.025, 5, 24),
+        cachedGeo('halo:arc', () => new THREE.TorusGeometry(0.46, 0.025, 5, 24)),
         this.accentMat
       );
       halo.rotation.x = Math.PI / 2.4;
@@ -127,11 +157,11 @@ export class Tower {
     }
     if (type === 'toxin') {
       const head = new THREE.Mesh(
-        new THREE.IcosahedronGeometry(0.32, 0),
+        cachedGeo('head:toxin', () => new THREE.IcosahedronGeometry(0.32, 0)),
         this.accentMat
       );
       const halo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.44, 0.035, 5, 24),
+        cachedGeo('halo:toxin', () => new THREE.TorusGeometry(0.44, 0.035, 5, 24)),
         this.accentMat
       );
       halo.rotation.x = Math.PI / 2.2;
@@ -140,11 +170,11 @@ export class Tower {
     }
     if (type === 'amp') {
       const head = new THREE.Mesh(
-        new THREE.TorusKnotGeometry(0.2, 0.06, 48, 6),
+        cachedGeo('head:amp', () => new THREE.TorusKnotGeometry(0.2, 0.06, 48, 6)),
         this.accentMat
       );
       const halo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.5, 0.02, 5, 32),
+        cachedGeo('halo:amp', () => new THREE.TorusGeometry(0.5, 0.02, 5, 32)),
         this.accentMat
       );
       halo.rotation.x = Math.PI / 2;
@@ -152,7 +182,7 @@ export class Tower {
       return head;
     }
     const head = new THREE.Mesh(
-      new THREE.TorusGeometry(0.3, 0.1, 8, 22),
+      cachedGeo('head:pulse', () => new THREE.TorusGeometry(0.3, 0.1, 8, 22)),
       this.accentMat
     );
     head.rotation.x = Math.PI / 2;
@@ -190,9 +220,7 @@ export class Tower {
     this.head.scale.setScalar(1 + (this.level - 1) * 0.16);
     this.accentMat.emissiveIntensity = 2.6 + (this.level - 1) * 0.9;
 
-    const old = this.rangeRing.geometry;
-    this.rangeRing.geometry = new THREE.RingGeometry(this.range - 0.05, this.range, 72);
-    old.dispose();
+    this.rangeRing.geometry = ringGeo(this.range);
   }
 
   setSelected(selected) {
@@ -201,20 +229,39 @@ export class Tower {
 
   findTarget(enemies) {
     let best = null;
-    let bestCoreDist = Infinity;
-    const pos = this.group.position;
+    let bestCoreDistSq = Infinity;
+    const px = this.group.position.x;
+    const pz = this.group.position.z;
+    const rangeSq = this.range * this.range;
 
     for (const e of enemies) {
       if (!e.alive) continue;
-      const d = e.mesh.position.distanceTo(pos);
-      if (d > this.range) continue;
-      const coreDist = Math.hypot(e.mesh.position.x, e.mesh.position.z);
-      if (coreDist < bestCoreDist) {
-        bestCoreDist = coreDist;
+      const dx = e.mesh.position.x - px;
+      const dz = e.mesh.position.z - pz;
+      if (dx * dx + dz * dz > rangeSq) continue;
+      const coreDistSq = e.mesh.position.x * e.mesh.position.x + e.mesh.position.z * e.mesh.position.z;
+      if (coreDistSq < bestCoreDistSq) {
+        bestCoreDistSq = coreDistSq;
         best = e;
       }
     }
     return best;
+  }
+
+  collectHits(enemies) {
+    const out = this._hits;
+    out.length = 0;
+    const px = this.group.position.x;
+    const pz = this.group.position.z;
+    const rangeSq = this.range * this.range;
+
+    for (const e of enemies) {
+      if (!e.alive) continue;
+      const dx = e.mesh.position.x - px;
+      const dz = e.mesh.position.z - pz;
+      if (dx * dx + dz * dz <= rangeSq) out.push(e);
+    }
+    return out;
   }
 
   update(dt, time, enemies, effects, onKill, onFire = () => {}) {
@@ -246,9 +293,7 @@ export class Tower {
     if (this.cooldown > 0) return;
     this.cooldown = this.def.interval;
 
-    const hits = enemies.filter(
-      (e) => e.alive && e.mesh.position.distanceTo(this.group.position) <= this.range
-    );
+    const hits = this.collectHits(enemies);
 
     if (this.type === 'arc') {
       if (this.fireArc(enemies, effects, onKill)) onFire('arc');
@@ -291,24 +336,22 @@ export class Tower {
     let current = this.findTarget(enemies);
     if (!current) return false;
 
-    const hit = new Set();
+    const hit = this._hitSet;
+    hit.clear();
     let damage = this.def.damage * this.damageScale * this.buff;
-    let from = new THREE.Vector3(
-      this.group.position.x,
-      this.muzzleHeight,
-      this.group.position.z
-    );
+    const from = this._arcFrom;
+    from.set(this.group.position.x, this.muzzleHeight, this.group.position.z);
 
     for (let i = 0; i < this.def.chains; i++) {
       if (!current || hit.has(current)) break;
       hit.add(current);
 
-      effects.beam(from.clone(), current.mesh.position.clone(), this.def.color, 0.16, 0.05);
+      effects.beam(from, current.mesh.position, this.def.color, 0.16, 0.05);
       current.damage(damage);
       if (!current.alive) onKill(current);
       effects.explosion(current.mesh.position, this.def.color, 0.8, 0.2);
 
-      from = current.mesh.position.clone();
+      from.copy(current.mesh.position);
       damage *= this.def.falloff;
       current = this.findChainTarget(current, enemies, hit);
     }
@@ -319,13 +362,17 @@ export class Tower {
 
   findChainTarget(fromEnemy, enemies, hitSet) {
     let best = null;
-    let bestDist = this.def.chainRange;
+    let bestDistSq = this.def.chainRange * this.def.chainRange;
+    const fx = fromEnemy.mesh.position.x;
+    const fz = fromEnemy.mesh.position.z;
 
     for (const e of enemies) {
       if (!e.alive || hitSet.has(e)) continue;
-      const d = e.mesh.position.distanceTo(fromEnemy.mesh.position);
-      if (d <= bestDist) {
-        bestDist = d;
+      const dx = e.mesh.position.x - fx;
+      const dz = e.mesh.position.z - fz;
+      const dSq = dx * dx + dz * dz;
+      if (dSq <= bestDistSq) {
+        bestDistSq = dSq;
         best = e;
       }
     }
@@ -333,15 +380,16 @@ export class Tower {
   }
 
   drawBeam(targetPos) {
-    const from = this.group.position.clone();
-    from.y = this.muzzleHeight;
+    TMP_FROM.copy(this.group.position);
+    TMP_FROM.y = this.muzzleHeight;
 
-    const dir = new THREE.Vector3().subVectors(targetPos, from);
-    const len = dir.length();
+    TMP_DIR.subVectors(targetPos, TMP_FROM);
+    const len = TMP_DIR.length();
     if (len < 0.001) return;
 
-    this.beam.position.copy(from).addScaledVector(dir, 0.5);
-    this.beam.quaternion.setFromUnitVectors(UP, dir.clone().normalize());
+    TMP_NORM.copy(TMP_DIR).divideScalar(len);
+    this.beam.position.copy(TMP_FROM).addScaledVector(TMP_DIR, 0.5);
+    this.beam.quaternion.setFromUnitVectors(UP, TMP_NORM);
     this.beam.scale.set(1, len, 1);
     this.beam.visible = true;
     this.beamMat.uniforms.uOpacity.value = 0.85 + Math.random() * 0.3;
@@ -375,23 +423,12 @@ export class Tower {
 
   dispose() {
     this.scene.remove(this.group);
-    const geometries = new Set();
-    const materials = new Set();
-
-    this.group.traverse((obj) => {
-      if (!obj.isMesh) return;
-      if (obj.geometry) geometries.add(obj.geometry);
-      if (Array.isArray(obj.material)) obj.material.forEach((m) => materials.add(m));
-      else if (obj.material) materials.add(obj.material);
-    });
-
     if (this.beam) {
       this.scene.remove(this.beam);
-      this.beam.geometry.dispose();
       this.beamMat.dispose();
     }
-
-    geometries.forEach((g) => g.dispose());
-    materials.forEach((m) => m.dispose());
+    // 几何体与静态材质是全局共享的，只释放每个塔独有的动态材质。
+    this.accentMat.dispose();
+    this.rangeRing.material.dispose();
   }
 }

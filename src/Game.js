@@ -33,7 +33,11 @@ export class Game {
     this.comboBest = 0;             // 本局最高连击
     this.state = 'build';           // build | wave | won | lost
     this.towers = new Map();        // "x,z" -> Tower
+    this.towerList = [];            // 与 towers 同步的数组，避免每帧展开 Map
+    this.amps = [];                 // 增幅塔缓存，光环只在建造/升级/出售时重算
     this.enemies = [];
+    this.abilityHudTimer = 0;
+    this.wasCooling = false;
     this.selectedType = 'laser';
     this.selectedTower = null;
     this.blocked = blockedCells(map);
@@ -160,7 +164,7 @@ export class Game {
   }
 
   pickTower(event) {
-    const groups = [...this.towers.values()].map((t) => t.group);
+    const groups = this.towerList.map((t) => t.group);
     if (groups.length === 0) return null;
 
     this.setNdc(event);
@@ -249,6 +253,9 @@ export class Game {
 
     const tower = new Tower(this.scene, this.selectedType, cx, cz);
     this.towers.set(key, tower);
+    this.towerList.push(tower);
+    if (tower.type === 'amp') this.amps.push(tower);
+    this.refreshAmpBuffs();
     this.gold -= def.cost;
     this.hud.setGold(this.gold);
     sound.play('build');
@@ -301,6 +308,7 @@ export class Game {
 
     this.gold -= cost;
     tower.upgrade(cost);
+    this.refreshAmpBuffs();
     this.hud.setGold(this.gold);
     this.hud.updateTowerPanel(tower);
     sound.play('upgrade');
@@ -317,7 +325,12 @@ export class Game {
     const pos = tower.group.position.clone();
 
     this.towers.delete(key);
+    const ti = this.towerList.indexOf(tower);
+    if (ti >= 0) this.towerList.splice(ti, 1);
+    const ai = this.amps.indexOf(tower);
+    if (ai >= 0) this.amps.splice(ai, 1);
     tower.dispose();
+    this.refreshAmpBuffs();
     this.clearTowerSelection();
 
     this.gold += refund;
@@ -326,6 +339,29 @@ export class Game {
     this.effects.explosion(pos, 0xffd76a, 1.6, 0.4);
     this.world.addPulse(pos.x, pos.z, 0.7, 0.4);
     this.hud.banner(`出售 +${refund} 金币`, 1000);
+  }
+
+  // 增幅光环只随塔的布局/等级变化，没必要每帧重算。
+  refreshAmpBuffs() {
+    const towers = this.towerList;
+    for (const tower of towers) tower.buff = 1;
+
+    for (const amp of this.amps) {
+      const ax = amp.group.position.x;
+      const az = amp.group.position.z;
+      const rangeSq = amp.range * amp.range;
+      const amount = amp.buffAmount();
+      for (const tower of towers) {
+        if (tower === amp) continue;
+        const dx = tower.group.position.x - ax;
+        const dz = tower.group.position.z - az;
+        if (dx * dx + dz * dz <= rangeSq) tower.buff += amount;
+      }
+    }
+
+    for (const tower of towers) {
+      tower.buff = 1 + Math.min(0.75, tower.buff - 1);
+    }
   }
 
   // ============ 战术技能 ============
@@ -383,7 +419,7 @@ export class Game {
       if (!e.alive) continue;
       const dx = e.mesh.position.x - x;
       const dz = e.mesh.position.z - z;
-      if (Math.hypot(dx, dz) <= def.radius) {
+      if (dx * dx + dz * dz <= def.radius * def.radius) {
         if (e.damage(def.damage)) {
           this.onKill(e);
           this.effects.explosion(e.mesh.position, e.def.color, 1.8, 0.45);
@@ -488,15 +524,20 @@ export class Game {
     this.controls.update();
     this.elapsed = time;
 
-    // 战术技能冷却
-    let cdChanged = false;
+    // 战术技能冷却：HUD 最多 10 次/秒刷新，避免每帧写 DOM
+    let cooling = false;
     for (const id of ABILITY_ORDER) {
       if (this.cooldowns[id] > 0) {
         this.cooldowns[id] = Math.max(0, this.cooldowns[id] - dt);
-        cdChanged = true;
+        cooling = true;
       }
     }
-    if (cdChanged) this.hud.setAbilities(this.cooldowns, this.aiming);
+    this.abilityHudTimer -= dt;
+    if ((cooling || this.wasCooling) && (this.abilityHudTimer <= 0 || (!cooling && this.wasCooling))) {
+      this.hud.setAbilities(this.cooldowns, this.aiming);
+      this.abilityHudTimer = 0.1;
+    }
+    this.wasCooling = cooling;
 
     // 连击窗口：超时归零
     if (this.combo > 0) {
@@ -536,21 +577,8 @@ export class Game {
       }
     }
 
-    // ---- 增幅塔光环 ----
-    const towers = [...this.towers.values()];
-    const amps = towers.filter((t) => t.type === 'amp');
-    for (const tower of towers) {
-      let bonus = 0;
-      for (const amp of amps) {
-        if (amp === tower) continue;
-        if (amp.group.position.distanceTo(tower.group.position) <= amp.range) {
-          bonus += amp.buffAmount();
-        }
-      }
-      tower.buff = 1 + Math.min(0.75, bonus);
-    }
-
-    // ---- 防御塔开火 ----
+    // ---- 防御塔开火（增幅光环已在布局变化时重算）----
+    const towers = this.towerList;
     for (const tower of towers) {
       tower.update(
         dt, time, this.enemies, this.effects,
@@ -580,7 +608,9 @@ export class Game {
         let spreadCount = 0;
         for (const other of this.enemies) {
           if (other === enemy || !other.alive) continue;
-          if (other.mesh.position.distanceTo(enemy.mesh.position) <= enemy.poisonSpread) {
+          const sdx = other.mesh.position.x - enemy.mesh.position.x;
+          const sdz = other.mesh.position.z - enemy.mesh.position.z;
+          if (sdx * sdx + sdz * sdz <= enemy.poisonSpread * enemy.poisonSpread) {
             other.applyPoison(this.elapsed || 0, spreadDps, spreadTime, spreadMax);
             spreadCount += 1;
           }
